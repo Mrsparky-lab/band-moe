@@ -3,13 +3,15 @@ import json
 import os
 
 
-def load(model_dir, experts=None, context=40960, guess_ahead=True, confidence=0.6, chunk=1024):
+def load(model_dir, experts=None, context=40960, guess_ahead=True, confidence=0.6, chunk=1024, parallel=1):
     """-> generator, tokenizer, stop token ids.
 
     experts: "1.5bit" or "2bit"; only needed when both are in the model folder.
 
     guess_ahead uses the model's own MTP head: up to 7 tokens ahead, stopping when it is less than
-    `confidence` sure. Output stays the model's own; it costs about 1 GB and speeds up code most."""
+    `confidence` sure. Output stays the model's own; it costs about 1 GB and speeds up code most.
+    parallel: how many answers may be written side by side; they share `context`.
+    Guess-ahead then stays at 16 words per step for all together: without that limit, 12 GB is not enough."""
     import band_moe
     band_moe.install(experts)
     from exllamav3 import Cache, Config, Generator, Model, Tokenizer
@@ -29,7 +31,8 @@ def load(model_dir, experts=None, context=40960, guess_ahead=True, confidence=0.
     if guess_ahead:
         draft.load(progressbar=False)
     tokenizer = Tokenizer.from_config(config)
-    generator = Generator(model=model, cache=cache, tokenizer=tokenizer, max_chunk_size=chunk, **extra)
+    generator = Generator(model=model, cache=cache, tokenizer=tokenizer, max_chunk_size=chunk,
+                          max_batch_size=parallel, draft_max_rows=16 if parallel > 1 else 0, **extra)
     with open(os.path.join(model_dir, "generation_config.json")) as f:
         eos = json.load(f)["eos_token_id"]      # two end markers; config.json names only one
     stops = sorted({tokenizer.eos_token_id, *(eos if isinstance(eos, list) else [eos])})

@@ -1,13 +1,16 @@
 """Local OpenAI-style server: python examples/server.py MODEL_DIR [--port 8080]
 
-POST /v1/chat/completions (streaming or not), GET /v1/models, GET /health. One request at a time, text only.
+POST /v1/chat/completions (streaming or not), GET /v1/models, GET /health. Text only.
+--parallel N answers up to N requests side by side. They share --context, and a request that does not fit waits.
 Thinking: "reasoning_effort": "none" | "low" | "high", or "chat_template_kwargs". The notes come back as
 reasoning_content. Sampling defaults: temperature 1.0, top_p 0.95, top_k 20, min_p 0.05. Set APIKEY to require a key.
-No tool calls, no batching: for more than local use, take a real server."""
+No tool calls: for more than local use, take a real server."""
 import argparse
+import contextlib
 import hmac
 import json
 import os
+import queue
 import sys
 import threading
 import time
@@ -25,18 +28,61 @@ ap.add_argument("--port", type=int, default=8080)
 ap.add_argument("--context", type=int, default=40960)
 ap.add_argument("--max-tokens", type=int, default=24000, help="limit when a request sets none")
 ap.add_argument("--no-guess-ahead", action="store_true")
+ap.add_argument("--parallel", type=int, default=1, help="requests answered side by side")
 ap.add_argument("--name", default="qwen4-35b-a3b-band")
 a = ap.parse_args()
 
-generator, tokenizer, STOPS = load(a.model, a.experts, a.context, not a.no_guess_ahead)
+generator, tokenizer, STOPS = load(a.model, a.experts, a.context, not a.no_guess_ahead, parallel=a.parallel)
 import torch        # noqa: E402
 from exllamav3 import Job       # noqa: E402
 from exllamav3.generator.sampler import (ArgmaxSampler, CustomSampler, SS_MinP, SS_Sample, SS_Temperature, SS_TopK,     # noqa: E402
                                          SS_TopP)
 
 KEY = os.environ.get("APIKEY", "")
-LOCK = threading.Lock()
+SLOTS = threading.Semaphore(a.parallel)
+TEXT = threading.Lock()
+SLICE = 1024 if a.parallel > 1 else None     # reserve cache bit by bit, not a whole answer limit per request
+INBOX = queue.Queue()
 END = "</think>"
+
+
+def engine():
+    """The only thread that touches the generator; passes every piece on to the request it belongs to."""
+    live = {}
+    try:
+        while True:
+            while not live or not INBOX.empty():
+                if not live:
+                    torch.cuda.empty_cache()
+                action, job, pieces = INBOX.get()
+                if action == "start":
+                    live[job] = pieces
+                    generator.enqueue(job)
+                elif live.pop(job, None):
+                    generator.cancel(job)
+            for r in generator.iterate():
+                pieces = live.get(r["job"])
+                if pieces and (r.get("eos") or r.get("stage") == "streaming"):
+                    pieces.put(r)
+                    if r.get("eos"):
+                        del live[r["job"]]
+    except BaseException as e:      # the generator cannot be trusted any more
+        print("FAILED, server stops:", repr(e), file=sys.stderr, flush=True)
+        os._exit(1)
+
+
+def pieces_of(job):
+    pieces = queue.Queue()
+    INBOX.put(("start", job, pieces))
+    last = False
+    try:
+        while not last:
+            r = pieces.get()
+            last = bool(r.get("eos"))
+            yield r
+    finally:
+        if not last:        # the reader left early
+            INBOX.put(("cancel", job, None))
 
 
 def sampler(body):
@@ -80,8 +126,9 @@ def template_options(body):
 
 def generate(body, emit):
     """Calls emit(field, text) for every piece; returns finish reason and token counts."""
-    text = tokenizer.hf_render_chat_template(plain(body["messages"]), add_generation_prompt=True, **template_options(body))
-    ids = tokenizer.encode(text, encode_special_tokens=True, add_bos=False)
+    with TEXT:
+        text = tokenizer.hf_render_chat_template(plain(body["messages"]), add_generation_prompt=True, **template_options(body))
+        ids = tokenizer.encode(text, encode_special_tokens=True, add_bos=False)
     prompt_tokens = int(ids.shape[-1])
     room = a.context - prompt_tokens - 16
     if room < 1:
@@ -89,44 +136,34 @@ def generate(body, emit):
     limit = min(int(body.get("max_tokens") or body.get("max_completion_tokens") or a.max_tokens), room)
     thinking = text.rstrip().endswith("<think>")
     pending, tokens, note_tokens, last = "", 0, 0, None
-    job = Job(input_ids=ids, max_new_tokens=limit, sampler=sampler(body), stop_conditions=STOPS, decode_special_tokens=True)
-    generator.enqueue(job)
-    try:
-        while generator.num_remaining_jobs():
-            for r in generator.iterate():
-                if r.get("stage") != "streaming":
-                    continue
-                piece = r.get("text", "") or ""
-                n = int(r["token_ids"].numel()) if r.get("token_ids") is not None else 0
-                tokens += n
-                if thinking:
-                    note_tokens += n
-                    pending += piece
-                    if END in pending:
-                        notes, answer = pending.split(END, 1)
-                        thinking, pending = False, ""
-                        emit("reasoning_content", notes)
-                        emit("content", answer.lstrip("\n"))
-                    else:       # hold back what could be the start of the end marker
-                        hold = max((i for i in range(1, len(END)) if pending.endswith(END[:i])), default=0)
-                        emit("reasoning_content", pending[:len(pending) - hold])
-                        pending = pending[len(pending) - hold:]
-                else:
-                    emit("content", piece)
-                if r.get("eos"):
-                    last = r
+    job = Job(input_ids=ids, max_new_tokens=limit, sampler=sampler(body), stop_conditions=STOPS, decode_special_tokens=True,
+              max_rq_tokens=SLICE)
+    with contextlib.closing(pieces_of(job)) as results:
+        for r in results:
+            piece = r.get("text", "") or ""
+            n = int(r["token_ids"].numel()) if r.get("token_ids") is not None else 0
+            tokens += n
+            if thinking:
+                note_tokens += n
+                pending += piece
+                if END in pending:
+                    notes, answer = pending.split(END, 1)
+                    thinking, pending = False, ""
+                    emit("reasoning_content", notes)
+                    emit("content", answer.lstrip("\n"))
+                else:       # hold back what could be the start of the end marker
+                    hold = max((i for i in range(1, len(END)) if pending.endswith(END[:i])), default=0)
+                    emit("reasoning_content", pending[:len(pending) - hold])
+                    pending = pending[len(pending) - hold:]
+            else:
+                emit("content", piece)
+            if r.get("eos"):
+                last = r
         reason = {"max_new_tokens": "length", "stop_token": "stop", "stop_string": "stop"}.get((last or {}).get("eos_reason"))
         if reason is None:      # never pass a failure off as a finished answer
             raise RuntimeError(f"generation failed after {tokens} tokens, usually out of GPU memory")
         if thinking:
             emit("reasoning_content", pending)
-    except BaseException:
-        generator.cancel(job)
-        while generator.num_remaining_jobs():
-            generator.iterate()
-        raise
-    finally:
-        torch.cuda.empty_cache()
     return reason, {"prompt_tokens": prompt_tokens, "completion_tokens": tokens, "total_tokens": prompt_tokens + tokens,
                     "completion_tokens_details": {"reasoning_tokens": note_tokens}}
 
@@ -193,7 +230,7 @@ class Handler(BaseHTTPRequestHandler):
             choices = [] if more else [{"index": 0, "delta": delta, "finish_reason": finish}]
             send(json.dumps({**head, "object": "chat.completion.chunk", "choices": choices, **more}).encode())
 
-        with LOCK:
+        with SLOTS:
             try:
                 if body.get("stream"):
                     finish, usage = generate(body, lambda field, text: text and chunk({field: text}))
@@ -217,5 +254,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.fail(500, str(e))
 
 
+tokenizer.hf_render_chat_template([{"role": "user", "content": "hi"}], add_generation_prompt=True)   # loads transformers once
+threading.Thread(target=engine, daemon=True).start()
 print(f"serving {a.name} on http://{a.host}:{a.port}/v1", flush=True)
 ThreadingHTTPServer((a.host, a.port), Handler).serve_forever()
