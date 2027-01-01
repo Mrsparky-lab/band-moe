@@ -1,0 +1,13 @@
+name: Share your speeds or scores
+description: Numbers from your own machine, whether they agree with ours or not
+labels: [help wanted]
+body:
+  - type: input
+    attributes: {label: Your graphics card, placeholder: "Make, model and memory"}
+    validations: {required: true}
+  - type: textarea
+    attributes: {label: What you ran, description: "The command, software versions, thinking and guess-ahead on or off, and number of runs"}
+    validations: {required: true}
+  - type: textarea
+    attributes: {label: Your results}
+    validations: {required: true}

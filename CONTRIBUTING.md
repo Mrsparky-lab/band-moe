@@ -1,0 +1,37 @@
+# Known issues, and how you can help
+
+Help is welcome, even if it's just your numbers.
+
+## Known issues
+
+- **NVIDIA on Linux only,** RTX 30 series or newer. We have run it on two kinds of machine: a DGX Spark, and one ordinary x86 PC with an RTX 3060 12 GB (Ubuntu 26.04, Python 3.14). On that PC the 1.5-bit build passed the self-test and gave the same score on 40 coding problems as on the Spark (36).
+- **Very new Linux versions clash with CUDA 13.0** (glibc 2.42 or later). The installer adapts two lines in its own copy of an NVIDIA header. If you use your own CUDA instead, with `NVCC=...`, you may have to do the same.
+- **Tied to ExLlamaV3 1.7.6.** We replace one of its internal classes, so other versions may break it.
+- **One model.** The sizes of Qwen4-35B-A3B are fixed in the kernels.
+- **One GPU**, and all experts must fit on it.
+- **The 1.5-bit build is weaker than more bits.** On 17 private app tasks the first try works for 5.6 on average, against 7.8 at 2 bits and 9.0 with a hosted 4-bit model.
+- **Our app scores with repairs are too high,** because the tests used for repairing miss some mistakes. With tests the model never saw, 12.0, 13.7 and 13.8 of 17 are left (1.5, 2 and 4 bits; provisional). A Reddit reader, u/Standard_Curve6932, put us on to this.
+- **The 2-bit build has only run on a DGX Spark.** It should suit 16 GB cards, but we have none.
+- **Plain prose suffers most.** On Wikipedia text the 1.5-bit build drifts further from the 4-bit model than 2-bit EXL3 does (0.385 against 0.268, lower is better).
+- **We lose about 1.1 ms a token in how we plug into the engine** (Spark, estimated from saved speed runs). Our expert kernel alone is faster than EXL3's (34 against 41 microseconds a layer), yet the whole model is 6% slower.
+- **With guess-ahead on, EXL3 is faster than our 1.5 bits on the RTX 3060:** 193 against 169 tokens a second on code, 115 against 106 on prose.
+- **It sometimes reasons out loud** before its code although thinking is off: 21 of 500 answers. The 4-bit model did so in 46.
+- **Images are untested.** The vision part is in the download, unchanged.
+- **The builder needs a big GPU** and has only run on a DGX Spark. Our tuning text is not included.
+
+## Where we'd like help
+
+- **Other cards.** Run `python tests/selftest.py`, then tell us your tokens a second.
+- **Speed inside the engine:** the 1.1 ms above.
+- **Apple chips, next on our list.** We have a llama.cpp version that runs on one MacBook and isn't cleaned up yet. If you could test it on your Mac, open an issue with the model and memory.
+- **An AMD reader.** [FORMAT.md](FORMAT.md) has everything needed.
+- **Independent scores,** on any test. Good or bad, we'd like to see them.
+- **Better tuning text,** above all for prose.
+
+## How to send it
+
+- **Found a problem or have results?** [Open an issue](https://github.com/Mrsparky-lab/band-moe/issues/new/choose).
+- **Have a fix?** Send a pull request. Keep it small, and run `python tests/selftest.py` first.
+- **Please don't post** passwords, keys, public IP addresses or full system logs.
+
+This is a hobby project, so replies may take a few days. Anything you send in is shared under the repo's Apache 2.0 licence.

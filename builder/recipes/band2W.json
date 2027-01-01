@@ -1,0 +1,33 @@
+{
+  "name": "band2W",
+  "comment": "The released 2-bit build. mix = how often each source counts (indices into sources): 3, 1, 2, 2, 1.",
+  "sources": [
+    {
+      "dir": "wiki-code",
+      "text": "half WikiText-103 (train), half Python standard library; every 4th block held out",
+      "holdout": true
+    },
+    {
+      "dir": "broad",
+      "text": "ExLlamaV3's standard calibration files: web, technical, multilingual, code, stories",
+      "holdout": false
+    },
+    {
+      "dir": "chats",
+      "text": "chats and Python tasks answered by the 16-bit model",
+      "holdout": false
+    },
+    {
+      "dir": "languages",
+      "text": "Swift, Kotlin, TypeScript and Rust tasks answered by the 16-bit model",
+      "holdout": false
+    },
+    {
+      "dir": "notes",
+      "text": "thinking notes of the 16-bit model only, real 4,096-token context",
+      "holdout": false
+    }
+  ],
+  "mix": [0, 0, 0, 1, 2, 2, 3, 3, 4],
+  "bits_per_layer": [1.548, 1.548, 1.548, 1.548, 1.566, 1.602, 1.637, 1.673, 1.709, 1.744, 1.78, 1.816, 1.849, 1.882, 1.914, 1.946, 1.978, 2.01, 2.042, 2.075, 2.109, 2.141, 2.174, 2.208, 2.241, 2.275, 2.308, 2.342, 2.347, 2.323, 2.299, 2.276, 2.252, 2.228, 2.205, 2.181, 2.169, 2.169, 2.169, 2.169]
+}

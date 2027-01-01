@@ -1,0 +1,9 @@
+# tested versions; torch 2.14.1 and exllamav3 1.7.6 are installed by install.sh
+safetensors==0.8.0
+numpy==2.6.0
+tokenizers==0.23.3
+transformers==5.27.1
+jinja2
+huggingface_hub
+# NVIDIA's CUDA 13.0 compiler, the version this torch was built with
+cuda-toolkit[nvcc,cudart,cccl]==13.0.3

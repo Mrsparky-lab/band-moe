@@ -1,0 +1,8 @@
+band-moe
+Copyright 2027 MrSparky
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+builder/encoder/trellis_search.cuh is derived from ExLlamaV3, and the codebook, the bit layout of a tile and the
+tensor-core multiplication in band_moe/csrc/band_moe.cu follow ExLlamaV3.
+ExLlamaV3 is Copyright (c) 2025 Turboderp, MIT licence: see THIRD_PARTY_LICENSES.md.

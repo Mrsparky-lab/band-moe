@@ -1,0 +1,33 @@
+{
+  "name": "band15W",
+  "comment": "The released 1.5-bit build. mix = how often each source counts (indices into sources): 3, 1, 2, 2, 1.",
+  "sources": [
+    {
+      "dir": "wiki-code",
+      "text": "half WikiText-103 (train), half Python standard library; every 4th block held out",
+      "holdout": true
+    },
+    {
+      "dir": "broad",
+      "text": "ExLlamaV3's standard calibration files: web, technical, multilingual, code, stories",
+      "holdout": false
+    },
+    {
+      "dir": "chats",
+      "text": "chats and Python tasks answered by the 16-bit model",
+      "holdout": false
+    },
+    {
+      "dir": "languages",
+      "text": "Swift, Kotlin, TypeScript and Rust tasks answered by the 16-bit model",
+      "holdout": false
+    },
+    {
+      "dir": "notes",
+      "text": "thinking notes of the 16-bit model only, real 4,096-token context",
+      "holdout": false
+    }
+  ],
+  "mix": [0, 0, 0, 1, 2, 2, 3, 3, 4],
+  "bits_per_layer": [1.048, 1.048, 1.048, 1.048, 1.066, 1.102, 1.137, 1.173, 1.209, 1.244, 1.28, 1.316, 1.349, 1.382, 1.414, 1.446, 1.478, 1.51, 1.542, 1.575, 1.609, 1.641, 1.674, 1.708, 1.741, 1.775, 1.808, 1.842, 1.847, 1.823, 1.799, 1.776, 1.752, 1.728, 1.705, 1.681, 1.669, 1.669, 1.669, 1.669]
+}
