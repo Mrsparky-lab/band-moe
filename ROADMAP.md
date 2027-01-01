@@ -3,8 +3,12 @@
 The goal is the best 1.5-bit version of Qwen4-35B-A3B we can make, and an easy way to run it on ordinary machines.
 Want to take something on? Look at the [open tasks](https://github.com/Mrsparky-lab/band-moe/issues) and leave a comment, so two people don't do the same job.
 
+**Ideas are welcome, odd ones too:** compression, training, layers or anything else. Post them in [the ideas discussion](https://github.com/Mrsparky-lab/band-moe/discussions/10).
+If we try yours, we'll post the result there with credit to you.
+
 ## Being worked on
 
+- **A better 1.5-bit build.** First in line: tuning only the scales, taught by the original model. After that, finding out which layers cause wrong answers.
 - **A Mac version.** It runs on one MacBook inside a modified llama.cpp. We're preparing the install and measuring which Macs it fits.
 - **Windows.** An installer and steps are [prepared](WINDOWS.md), for Windows itself and for WSL2. The Windows installer passes on a machine without a graphics card. Nobody has run the model there yet, and we have no Windows PC. We need testers.
 - **Public app tasks.** Our 17 app tasks are private, so nobody can check those scores. We're writing a new set that anyone can run.

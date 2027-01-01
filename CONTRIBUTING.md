@@ -34,6 +34,7 @@ Each of these has an [open task](https://github.com/Mrsparky-lab/band-moe/issues
 
 ## How to send it
 
+- **Have an idea?** Post it in [the ideas discussion](https://github.com/Mrsparky-lab/band-moe/discussions/10). You don't need to have tested it.
 - **Found a problem or have results?** [Open an issue](https://github.com/Mrsparky-lab/band-moe/issues/new/choose).
 - **Have a fix?** Send a pull request. Keep it small, and run `python tests/selftest.py` first.
 - **Please don't post** passwords, keys, public IP addresses or full system logs.
