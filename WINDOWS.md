@@ -38,7 +38,7 @@ SELFTEST OK
 INSTALLED. WINDOWS.md has the next step: the model download.
 ```
 
-3. Download the 1.5-bit build (30 GB) and ask it something:
+3. Download the 1.5-bit build (20 GB) and ask it something:
 
 ```
 .venv\Scripts\hf download MrSparkyllm/Qwen4-35B-A3B-band --exclude "band-2bit/*" --local-dir model
@@ -99,7 +99,7 @@ Please look at it before you post it. If an error message appeared, add its last
 ## Why we think it can work
 
 - **ExLlamaV3 1.7.6** has [ready-made Windows packages](https://github.com/turboderp-org/exllamav3/releases/tag/v1.7.6). It also has its own Windows code
-  for reading the 21 GB word table from the SSD, so that part needs nothing from us. It keeps 256 MB of the table in memory there, so speed may depend
+  for reading the word table from the SSD, so that part needs nothing from us. It keeps 256 MB of the table in memory there, so speed may depend
   more on your SSD than on Linux. `EXL3_NGRAM_CACHE_MB=2048` makes that larger.
 - **Our kernels** are compiled by NVIDIA's run-time compiler, which is part of PyTorch for Windows, each time the program starts. That takes about a second. `band_moe/runtime.py`
   does this. On an RTX 3060 under Linux it gave bit for bit the same results as the normal build, at the same speed.

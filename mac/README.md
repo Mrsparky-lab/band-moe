@@ -5,14 +5,22 @@ llama.cpp release (b13809). Ordinary llama.cpp, LM Studio, Ollama and MLX cannot
 
 ## Which one to take
 
-| your Mac's memory | take | memory it needs, with 8k / 32k / 128k tokens of conversation |
+| your Mac's memory | take | memory it needs |
 |---|---|---|
-| 24 GB or more | **2 bits** | 12.9 / 13.5 / 15.9 GB |
-| 16 GB | **1.5 bits**, if it fits at all: nobody has tried | 10.9 / 11.5 / 13.9 GB |
+| 24 GB or more | **2 bits** | 13.6 GB with 32k tokens of conversation |
+| 16 GB | **1.5 bits**, if it fits at all: nobody has tried | 10.0 GB at the least: 8k tokens, no guess-ahead |
 
-We measured these figures on a Mac with 48 GB. They include the guess-ahead helper; without it you save 0.9 GB. macOS only lets the graphics part use a share of the
-memory, usually two thirds to three quarters. So 24 GB should be comfortable and 16 GB is very tight: there, close other programs and start with
-`GUESS=off CONTEXT=8192`. The 1.5-bit build makes more mistakes, see [the results](../README.md#results). With 48 GB or more, an ordinary 4-bit file is an option too.
+| memory in GB, for a conversation of up to | 8k tokens | 32k | 128k |
+|---|---|---|---|
+| 1.5 bits, no guess-ahead | 10.0 | 10.6 | 13.1 |
+| 1.5 bits | 10.9 | 11.5 | 14.1 |
+| 2 bits, no guess-ahead | 12.0 | 12.6 | 15.2 |
+| 2 bits | 12.9 | 13.6 | 16.1 |
+
+We measured this on a Mac with 48 GB; smaller ones are untested. macOS only lets the graphics part use a share of the memory, usually two thirds to three
+quarters. So 24 GB should be comfortable and 16 GB is very tight: there, close other programs and start with
+`GUESS=off CONTEXT=8192 ./mac/server.sh model-mac`. The 1.5-bit build makes more mistakes, see [the results](../README.md#results). With 48 GB or more, an ordinary
+4-bit file is an option too.
 
 ## Install and run
 
@@ -40,8 +48,10 @@ Then, in a second terminal, `python3 mac/chat.py`, or point any OpenAI-style pro
 | HumanEval, 164 problems, thinking off, greedy, guess-ahead on | 151 | 153 |
 | 40 of those, guess-ahead on / off | 37 / 36 | 39 / 39 |
 
-Single runs. Speeds are for 24 prompts of up to 500 tokens, after a few minutes' rest and with the fans on full. **A hot MacBook is slower:** after two hours of
-constant work ours wrote 54 to 65 tokens a second without guess-ahead.
+Single runs. Speeds are for 24 prompts of up to 500 tokens, after a few minutes' rest and with the fans on full.
+
+**A hot MacBook is much slower.** After hours of constant work ours dropped to 65 tokens a second at 1.5 bits and 54 at 2 bits, without guess-ahead. It recovers
+after a few minutes' rest.
 
 ## The files
 

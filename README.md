@@ -18,8 +18,8 @@ This is version 0.1 of a hobby project. The work is done with the assistance of 
 
 | your card | take | GPU memory | download |
 |---|---|---|---|
-| 16 GB or more | **2 bits** | 11.3 GiB plus context | 32 GB |
-| 12 GB | **1.5 bits** | 9.4 GiB plus context | 30 GB |
+| 16 GB or more | **2 bits** | 11.3 GiB plus context | 22 GB |
+| 12 GB | **1.5 bits** | 9.4 GiB plus context | 20 GB |
 | 32 GB or more | neither: a 4-bit file, which did best on first tries | | |
 
 The 1.5-bit build is for small memory and makes more mistakes: see the results. At 2 bits,
@@ -33,7 +33,7 @@ The 1.5-bit build is for small memory and makes more mistakes: see the results. 
 - GPU memory of the 1.5-bit build on the 3060: 9.6 GiB with 8k tokens of context, 10.2 with 32k, 10.9 with 64k. 96k does not fit in 12 GB.
   With guess-ahead and 40k of context it takes 11.0 GiB, so the card is nearly full then.
   The 2-bit build takes 1.9 GiB more: 11.6 GiB with 8k on the Spark. We have not tried it on a 12 GB card; EXL3 files of that size did not fit on ours.
-- **30 to 32 GB of disk.** 20.8 GB of that is the model's word table (its n-gram embedding), which stays on the SSD and is read as needed.
+- **20 to 22 GB of disk.** 10.6 GB of that is the model's word table (its n-gram embedding), which stays on the SSD and is read as needed.
   Use an SSD.
 - An NVIDIA driver of version 580 or newer, Python 3.12 to 3.14, git and a C++ compiler. On Ubuntu:
   `sudo apt install git build-essential python3-dev python3-venv`. The installer fetches NVIDIA's compiler itself.
@@ -56,6 +56,13 @@ In your own ExLlamaV3 code, two lines are enough: `import band_moe; band_moe.ins
 experts are found by themselves. If you downloaded both builds, choose: `band_moe.install("2bit")`, or `--experts 2bit` in the examples.
 
 Guess-ahead (speculative decoding with the model's own MTP head) is on in the examples. `--no-guess-ahead` turns it off.
+
+**A bigger word table, if you want it.** Since version 0.2 the download has a 4-bit word table, half the size of the 8-bit one before. To use the 8-bit table
+(20.8 GB), fetch it over the other after the download:
+
+```
+hf download turboderp/Qwen4-35B-A3B-exl3 ngram_embedding.safetensors --revision 0fcc8bf5c263e5f2aceaee4057814d970ea4914f --local-dir model
+```
 
 To check an installation: `python tests/selftest.py` takes seconds, `python tests/selftest.py --pack model/band-2bit` checks the downloaded
 experts, and `tests/humaneval.py` repeats our small coding test.
@@ -106,6 +113,9 @@ against the 4-bit model's 13.8: it never had that method.
 - **The coding problems and the drift were measured in llama.cpp with 8-bit weights outside the experts.** The download has turboderp's smaller
   versions of those parts. The app tasks and the Spark speeds below were measured with the files in the download.
   HumanEval repeated with the released files and this reader on the Spark: 1.5 bits 150 of 164 with guess-ahead and 147 without; 2 bits 150 with guess-ahead.
+- **All app-task scores were made with the 8-bit word table.** The 4-bit one that we ship now moves the model a little further from the 4-bit original. On text
+  / code / thinking notes the drift changed by -0.2 / +1.9 / -0.5% at 1.5 bits and by +1.3 / +3.4 / -0.8% at 2 bits; on average +0.4 and +1.3%. Speed is the same.
+  HumanEval with the small table: @@SMALL@@.
 - MBPP's training part was used for tuning. Three of its 500 test problems also have a twin there.
 - **Two things flatter our builds a little.** We chose the 1.5-bit one from several variants partly by these scores (HumanEval and half of the MBPP problems with thinking). And
   the bit budget of each layer was set with the same code and Wikipedia texts the drift is measured on.
@@ -147,7 +157,8 @@ more bits has been done before. We found no earlier example of a separate rate f
 ## Credits and licence
 
 - [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) by the Qwen team, Apache 2.0.
-- [turboderp](https://huggingface.co/turboderp/Qwen4-35B-A3B-exl3): everything in the model except the routed experts is his EXL3 version, Apache 2.0. ExLlamaV3, the engine, is his
+- [turboderp](https://huggingface.co/turboderp/Qwen4-35B-A3B-exl3): everything in the model except the routed experts and the word table is his EXL3 version, Apache 2.0. ExLlamaV3, the engine, is his
   too, MIT.
+- [Mia-AiLab](https://huggingface.co/Mia-AiLab/Qwen4-35B-A3B-EXL3-v3-16GB): the 4-bit word table, Apache 2.0.
 
 Our code is Apache 2.0. See [NOTICE](NOTICE) and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
