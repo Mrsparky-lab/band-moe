@@ -1,0 +1,846 @@
+Experts in the band format for llama.cpp, Metal only. For release b13809 (836b3d2dc0e0247302759e9afa6eedb00b78f383).
+https://github.com/Mrsparky-lab/band-moe  SPDX-License-Identifier: Apache-2.0 (our lines); llama.cpp itself is MIT.
+
+diff --git a/ggml/include/ggml-rpc.h b/ggml/include/ggml-rpc.h
+index fd97b3a..b02483b 100644
+--- a/ggml/include/ggml-rpc.h
++++ b/ggml/include/ggml-rpc.h
+@@ -11,7 +11,7 @@ extern "C" {
+ #define RPC_PROTO_PATCH_VERSION    0
+ 
+ #ifdef  __cplusplus
+-static_assert(GGML_OP_COUNT == 101, "GGML_OP_COUNT has changed - update RPC_PROTO_PATCH_VERSION");
++static_assert(GGML_OP_COUNT == 102, "GGML_OP_COUNT has changed - update RPC_PROTO_PATCH_VERSION");
+ #endif
+ 
+ #define GGML_RPC_MAX_SERVERS       16
+diff --git a/ggml/include/ggml.h b/ggml/include/ggml.h
+index 9a824d4..eb879a9 100644
+--- a/ggml/include/ggml.h
++++ b/ggml/include/ggml.h
+@@ -416,6 +416,7 @@ extern "C" {
+         GGML_OP_DSV4_HC_COMB,
+         GGML_OP_DSV4_HC_PRE,
+         GGML_OP_DSV4_HC_POST,
++        GGML_OP_BAND_MOE,
+         GGML_OP_TOP_K_MASK,
+ 
+         GGML_OP_UNARY,
+@@ -2592,6 +2593,10 @@ extern "C" {
+     //                       + sum_src residual[i, src, t]*comb[dst, src, t]
+     //   comb == NULL uses the identity: result[i, dst, t] = x[i, t]*post[dst, t] + residual[i, dst, t]
+     //
++    // band-format routed experts: x [2048,T] F32, sel [K,T] I32, w [K,T] F32, trellis I32, side I8 [3512,E], sign F32 [2048]
++    GGML_API struct ggml_tensor * ggml_band_moe(struct ggml_context * ctx, struct ggml_tensor * x, struct ggml_tensor * sel, struct ggml_tensor * w,
++            struct ggml_tensor * trellis, struct ggml_tensor * side, struct ggml_tensor * sign);
++
+     GGML_API struct ggml_tensor * ggml_dsv4_hc_post(
+             struct ggml_context * ctx,
+             struct ggml_tensor  * x,
+diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
+index 2e7e0ed..0d46766 100644
+--- a/ggml/src/ggml-backend.cpp
++++ b/ggml/src/ggml-backend.cpp
+@@ -2827,6 +2827,7 @@ ggml_backend_t ggml_backend_sched_get_tensor_backend(ggml_backend_sched_t sched,
+ 
+ bool ggml_op_alloc_size_may_expand(enum ggml_op op) {
+     switch (op) {
++        case GGML_OP_BAND_MOE:
+         case GGML_OP_FLASH_ATTN_EXT:
+         case GGML_OP_MUL_MAT:
+         case GGML_OP_MUL_MAT_ID:
+diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
+index b9f67ba..ee29443 100644
+--- a/ggml/src/ggml-cpu/ggml-cpu.c
++++ b/ggml/src/ggml-cpu/ggml-cpu.c
+@@ -2299,6 +2299,10 @@ static void ggml_compute_forward(struct ggml_compute_params * params, struct ggm
+             {
+                 ggml_compute_forward_dsv4_hc_pre(params, tensor);
+             } break;
++        case GGML_OP_BAND_MOE:
++            {
++                GGML_ABORT("band_moe: Metal only");
++            } break;
+         case GGML_OP_DSV4_HC_POST:
+             {
+                 ggml_compute_forward_dsv4_hc_post(params, tensor);
+@@ -2488,6 +2492,7 @@ static int ggml_get_n_tasks(struct ggml_tensor * node, int n_threads) {
+         case GGML_OP_GATED_DELTA_NET:
+         case GGML_OP_DSV4_HC_COMB:
+         case GGML_OP_DSV4_HC_PRE:
++        case GGML_OP_BAND_MOE:
+         case GGML_OP_DSV4_HC_POST:
+         case GGML_OP_TOP_K_MASK:
+             {
+diff --git a/ggml/src/ggml-cpu/ggml-cpu.cpp b/ggml/src/ggml-cpu/ggml-cpu.cpp
+index bd05bfb..587c2c6 100644
+--- a/ggml/src/ggml-cpu/ggml-cpu.cpp
++++ b/ggml/src/ggml-cpu/ggml-cpu.cpp
+@@ -426,6 +426,7 @@ static bool ggml_backend_cpu_device_supports_op(ggml_backend_dev_t dev, const st
+     const struct ggml_tensor * src0 = op->src[0];
+     const struct ggml_tensor * src1 = op->src[1];
+ 
++    if (op->op == GGML_OP_BAND_MOE) { return false; }
+     if (op->op == GGML_OP_NONE || op->op == GGML_OP_RESHAPE || op->op == GGML_OP_VIEW || op->op == GGML_OP_PERMUTE || op->op == GGML_OP_TRANSPOSE) {
+         return true;
+     }
+diff --git a/ggml/src/ggml-metal/ggml-metal-device.cpp b/ggml/src/ggml-metal/ggml-metal-device.cpp
+index bc07848..0a986d2 100644
+--- a/ggml/src/ggml-metal/ggml-metal-device.cpp
++++ b/ggml/src/ggml-metal/ggml-metal-device.cpp
+@@ -578,6 +578,12 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_top_k_mask(
+     return res;
+ }
+ 
++ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_band(ggml_metal_library_t lib, const char * name) {
++    ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
++    if (!res.pipeline) { res = ggml_metal_library_compile_pipeline(lib, name, name, nullptr); }
++    return res;
++}
++
+ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_dsv4_hc(ggml_metal_library_t lib, const ggml_tensor * op) {
+     char name[256];
+     const char * base = nullptr;
+diff --git a/ggml/src/ggml-metal/ggml-metal-device.h b/ggml/src/ggml-metal/ggml-metal-device.h
+index f48867d..14809aa 100644
+--- a/ggml/src/ggml-metal/ggml-metal-device.h
++++ b/ggml/src/ggml-metal/ggml-metal-device.h
+@@ -129,6 +129,7 @@ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_tri
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_soft_max          (ggml_metal_library_t lib, const struct ggml_tensor * op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_lightning_indexer (ggml_metal_library_t lib, const struct ggml_tensor * op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_top_k_mask        (ggml_metal_library_t lib, const struct ggml_tensor * op, bool fill, bool has_score, bool has_blocks, bool has_extra, bool vec);
++struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_band  (ggml_metal_library_t lib, const char * name);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_dsv4_hc           (ggml_metal_library_t lib, const struct ggml_tensor * op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_ssm_conv          (ggml_metal_library_t lib, const struct ggml_tensor * op, int32_t nc, bool use_silu);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_ssm_conv_batched  (ggml_metal_library_t lib, const struct ggml_tensor * op, int ssm_conv_bs, int32_t nc, bool use_silu);
+diff --git a/ggml/src/ggml-metal/ggml-metal-device.m b/ggml/src/ggml-metal/ggml-metal-device.m
+index b2fc841..b5abbb5 100644
+--- a/ggml/src/ggml-metal/ggml-metal-device.m
++++ b/ggml/src/ggml-metal/ggml-metal-device.m
+@@ -2002,6 +2002,8 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
+                 default:
+                     return false;
+             }
++        case GGML_OP_BAND_MOE:
++            return has_simdgroup_reduction;
+         case GGML_OP_DSV4_HC_COMB:
+             return has_simdgroup_reduction &&
+                 op->src[0]->type == GGML_TYPE_F32 &&
+diff --git a/ggml/src/ggml-metal/ggml-metal-ops.cpp b/ggml/src/ggml-metal/ggml-metal-ops.cpp
+index 6cd2419..4935902 100644
+--- a/ggml/src/ggml-metal/ggml-metal-ops.cpp
++++ b/ggml/src/ggml-metal/ggml-metal-ops.cpp
+@@ -354,6 +354,10 @@ static int ggml_metal_op_encode_impl(ggml_metal_op_t ctx, int idx) {
+             {
+                 n_fuse = ggml_metal_op_top_k_mask(ctx, idx);
+             } break;
++        case GGML_OP_BAND_MOE:
++            {
++                n_fuse = ggml_metal_op_band_moe(ctx, idx);
++            } break;
+         case GGML_OP_DSV4_HC_COMB:
+         case GGML_OP_DSV4_HC_PRE:
+         case GGML_OP_DSV4_HC_POST:
+@@ -1574,6 +1578,63 @@ int ggml_metal_op_top_k_mask(ggml_metal_op_t ctx, int idx) {
+     return 1;
+ }
+ 
++// scratch per token: rotated input, gate/up partial sums, down partial sums. Tokens run in chunks to bound it
++static const int BAND_CHUNK = 32, BAND_BIG = 256;   // small chunks: one decode per slot; >= 48 tokens: slots grouped by expert
++static int band_chunk(int left) { return left >= 48 ? std::min(BAND_BIG, left) : std::min(BAND_CHUNK, left); }
++static size_t band_scratch(int m, int K) { return (size_t) m*(2048 + (size_t) K*(4096 + 8192))*sizeof(float) + ((size_t) (m*K/8 + 256)*9 + m*K)*4; }
++size_t ggml_metal_op_band_moe_extra(const ggml_tensor * op) { return 64 + band_scratch(std::max(std::min<int>(op->ne[1], BAND_CHUNK), band_chunk(op->ne[1])), op->src[1]->ne[0]); }
++
++int ggml_metal_op_band_moe(ggml_metal_op_t ctx, int idx) {
++    ggml_tensor * op = ctx->node(idx);
++    ggml_metal_library_t lib = ctx->lib;
++    ggml_metal_encoder_t enc = ctx->enc;
++    const int T = op->ne[1], K = op->src[1]->ne[0];
++    auto pR = ggml_metal_library_get_pipeline_band(lib, "kernel_band_r");
++    auto pA = ggml_metal_library_get_pipeline_band(lib, "kernel_band_a");
++    auto pB = ggml_metal_library_get_pipeline_band(lib, "kernel_band_b");
++    auto pG = ggml_metal_library_get_pipeline_band(lib, "kernel_band_g");
++    auto pA8 = ggml_metal_library_get_pipeline_band(lib, "kernel_band_a8");
++    auto pB8 = ggml_metal_library_get_pipeline_band(lib, "kernel_band_b8");
++    auto pO = ggml_metal_library_get_pipeline_band(lib, "kernel_band_o");
++    ggml_metal_buffer_id x = ggml_metal_get_buffer_id(op->src[0]), sel = ggml_metal_get_buffer_id(op->src[1]), w = ggml_metal_get_buffer_id(op->src[2]);
++    ggml_metal_buffer_id tr = ggml_metal_get_buffer_id(op->src[3]), ex = ggml_metal_get_buffer_id(op->src[4]), sg = ggml_metal_get_buffer_id(op->src[5]), out = ggml_metal_get_buffer_id(op);
++    ggml_metal_buffer_id xr = out; xr.offs += GGML_PAD(ggml_nbytes(op), 64);
++    for (int t0 = 0, m; t0 < T; t0 += m) {
++        m = band_chunk(T - t0); const int S = m*K; const bool big = m >= 48; const int ng = S/8 + 256;
++        ggml_metal_buffer_id pa = xr, pb = xr, gr = xr, xi = x, si = sel, wi = w, oi = out;
++        pa.offs += (size_t) m*2048*4; pb.offs = pa.offs + (size_t) S*4096*4; gr.offs = pb.offs + (size_t) S*8192*4;
++        xi.offs += (size_t) t0*2048*4; oi.offs += (size_t) t0*2048*4; si.offs += (size_t) t0*op->src[1]->nb[1]; wi.offs += (size_t) t0*K*4;
++        const int32_t args[4] = { K, (int32_t) (op->src[1]->nb[1]/4), S, ng };
++        if (t0) { ggml_metal_op_concurrency_reset(ctx); }
++        ggml_metal_encoder_set_pipeline(enc, pR);
++        ggml_metal_encoder_set_buffer(enc, xi, 0); ggml_metal_encoder_set_buffer(enc, sg, 1); ggml_metal_encoder_set_buffer(enc, xr, 2);
++        ggml_metal_encoder_dispatch_threadgroups(enc, m, 1, 1, 512, 1, 1);
++        if (big) {
++            ggml_metal_encoder_set_pipeline(enc, pG);
++            ggml_metal_encoder_set_bytes(enc, (void *) args, sizeof(args), 0); ggml_metal_encoder_set_buffer(enc, si, 1); ggml_metal_encoder_set_buffer(enc, gr, 2);
++            ggml_metal_encoder_dispatch_threadgroups(enc, 1, 1, 1, 1, 1, 1);
++        }
++        ggml_metal_op_concurrency_reset(ctx);
++        ggml_metal_encoder_set_pipeline(enc, big ? pA8 : pA);
++        ggml_metal_encoder_set_bytes(enc, (void *) args, sizeof(args), 0);
++        ggml_metal_encoder_set_buffer(enc, tr, 1); ggml_metal_encoder_set_buffer(enc, ex, 2); ggml_metal_encoder_set_buffer(enc, si, 3); ggml_metal_encoder_set_buffer(enc, xr, 4); ggml_metal_encoder_set_buffer(enc, pa, 5);
++        if (big) { ggml_metal_encoder_set_buffer(enc, gr, 6); }
++        ggml_metal_encoder_dispatch_threadgroups(enc, (big ? ng : S)*32, 1, 1, 256, 1, 1);
++        ggml_metal_op_concurrency_reset(ctx);
++        ggml_metal_encoder_set_pipeline(enc, big ? pB8 : pB);
++        ggml_metal_encoder_set_bytes(enc, (void *) args, sizeof(args), 0);
++        ggml_metal_encoder_set_buffer(enc, tr, 1); ggml_metal_encoder_set_buffer(enc, ex, 2); ggml_metal_encoder_set_buffer(enc, si, 3); ggml_metal_encoder_set_buffer(enc, pa, 4); ggml_metal_encoder_set_buffer(enc, pb, 5);
++        if (big) { ggml_metal_encoder_set_buffer(enc, gr, 6); }
++        ggml_metal_encoder_dispatch_threadgroups(enc, (big ? ng : S)*32, 1, 1, 256, 1, 1);
++        ggml_metal_op_concurrency_reset(ctx);
++        ggml_metal_encoder_set_pipeline(enc, pO);
++        ggml_metal_encoder_set_bytes(enc, (void *) args, sizeof(args), 0);
++        ggml_metal_encoder_set_buffer(enc, ex, 1); ggml_metal_encoder_set_buffer(enc, si, 2); ggml_metal_encoder_set_buffer(enc, wi, 3); ggml_metal_encoder_set_buffer(enc, pb, 4); ggml_metal_encoder_set_buffer(enc, oi, 5);
++        ggml_metal_encoder_dispatch_threadgroups(enc, 8, m, 1, 256, 1, 1);
++    }
++    return 1;
++}
++
+ int ggml_metal_op_dsv4_hc(ggml_metal_op_t ctx, int idx) {
+     ggml_tensor * op = ctx->node(idx);
+ 
+diff --git a/ggml/src/ggml-metal/ggml-metal-ops.h b/ggml/src/ggml-metal/ggml-metal-ops.h
+index 2330bff..e0bf1d2 100644
+--- a/ggml/src/ggml-metal/ggml-metal-ops.h
++++ b/ggml/src/ggml-metal/ggml-metal-ops.h
+@@ -69,6 +69,8 @@ int ggml_metal_op_set_rows          (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_diag              (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_lightning_indexer (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_top_k_mask        (ggml_metal_op_t ctx, int idx);
++size_t ggml_metal_op_band_moe_extra(const struct ggml_tensor * op);
++int ggml_metal_op_band_moe          (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_dsv4_hc           (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_soft_max          (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_ssm_conv          (ggml_metal_op_t ctx, int idx);
+diff --git a/ggml/src/ggml-metal/ggml-metal.cpp b/ggml/src/ggml-metal/ggml-metal.cpp
+index 25d9478..9dbbb72 100644
+--- a/ggml/src/ggml-metal/ggml-metal.cpp
++++ b/ggml/src/ggml-metal/ggml-metal.cpp
+@@ -302,6 +302,10 @@ static size_t ggml_backend_metal_buffer_type_get_alloc_size(ggml_backend_buffer_
+                 res += ggml_metal_op_flash_attn_ext_extra_idx(tensor);
+                 res += ggml_metal_op_flash_attn_ext_extra_rows(tensor);
+             } break;
++        case GGML_OP_BAND_MOE:
++            {
++                res += ggml_metal_op_band_moe_extra(tensor);
++            } break;
+         case GGML_OP_CUMSUM:
+         case GGML_OP_ARGSORT:
+             {
+diff --git a/ggml/src/ggml-metal/kernels/misc.metal b/ggml/src/ggml-metal/kernels/misc.metal
+index 8687a22..b34589b 100644
+--- a/ggml/src/ggml-metal/kernels/misc.metal
++++ b/ggml/src/ggml-metal/kernels/misc.metal
+@@ -1008,3 +1008,447 @@ typedef decltype(kernel_top_k_mask<float>) kernel_top_k_mask_f_t;
+ 
+ template [[host_name("kernel_top_k_mask_f16")]] kernel kernel_top_k_mask_h_t kernel_top_k_mask<half>;
+ template [[host_name("kernel_top_k_mask_f32")]] kernel kernel_top_k_mask_f_t kernel_top_k_mask<float>;
++
++// ---- band-format mixture-of-experts layers (https://github.com/Mrsparky-lab/band-moe, FORMAT.md)
++// SPDX-License-Identifier: Apache-2.0. The codebook and the bit layout of a tile are ExLlamaV3's (MIT, Copyright (c)
++// 2025 Turboderp). Few tokens: band_r rotate -> band_a gate/up -> band_b activation + down -> band_o weighted sum. Many
++// tokens: band_g groups the tokens by expert, then band_a8 / band_b8 serve up to 8 of them per decode.
++#define BAND_MUL 0x83DCD12Du
++#define BAND_KS 4
++#define BAND_NS 8
++#define BAND_H 2048
++#define BAND_I 512
++constant float BAND_CB_K = 0.006767272949f;
++constant float BAND_CB_B = 1024.f * 0.006767272949f - 10.3828125f;
++struct BandExpert { // one fixed-size record per expert, 3512 bytes
++    uint off[12];   // unit start in the trellis, in 32-bit words
++    float rng[12];  // (lo, step) for cs_g, rs_g, cs_u, rs_u, cs_d, rs_d
++    float go[11];
++    uchar k2[12];
++    uchar cs[2][128]; // gate, up
++    uchar cs_d[32];
++    uchar rs[2][512]; // gate, up
++    uchar rs_d[2048];
++};
++inline float band_scale(const device BandExpert& E, int j, uchar q) {
++    return exp2(E.rng[2 * j] + E.rng[2 * j + 1] * float(q));
++}
++// sum of the four bytes of the hashed window
++inline float band_sum(uint w) {
++    uint x = w * BAND_MUL;
++    ushort2 s = as_type<ushort2>((x & 0x00ff00ffu) + ((x >> 8) & 0x00ff00ffu));
++    return float(ushort(s.x + s.y));
++}
++template <int K2> struct BandTile { // lane-constant positions for 8 consecutive trellis steps 8*lane .. 8*lane+7
++    int w0, w1, w2;
++    uint o;
++    static constexpr int end(int j) {
++        return (j >> 1) * K2 + ((j & 1) ? K2 : (K2 >> 1));
++    }
++    BandTile(int lane) {
++        int s = (4 * lane * K2 + (K2 >> 1) - 16 + 128 * K2) % (128 * K2);
++        w0 = s >> 5;
++        o = uint(s & 31);
++        w1 = (w0 + 1) % (4 * K2);
++        w2 = (w0 + 2) % (4 * K2);
++    }
++    template <int J> static uint win(uint A, uint B) {
++        constexpr int d = end(J) - (K2 >> 1);
++        if (d <= 16)
++            return extract_bits(A, uint((16 - d) & 31), 16u);
++        if (d < 32)
++            return ((A << (d & 31)) | (B >> ((32 - d) & 31))) >> 16;
++        return ((B << ((d - 32) & 31)) >> 16);
++    }
++    void words(const device uint* t, thread uint& A, thread uint& B) const {
++        uint a = t[w0], b = t[w1];
++        A = (a << o) | ((b >> 1) >> (31 - o));
++        if (K2 == 10) {
++            uint c = t[w2];
++            B = (b << o) | ((c >> 1) >> (31 - o));
++        } else
++            B = b << o;
++    }
++    void sums(const device uint* t, thread float4& p, thread float4& q) const {
++        uint A, B;
++        words(t, A, B);
++        p = float4(band_sum(win<0>(A, B)), band_sum(win<1>(A, B)), band_sum(win<2>(A, B)), band_sum(win<3>(A, B)));
++        q = float4(band_sum(win<4>(A, B)), band_sum(win<5>(A, B)), band_sum(win<6>(A, B)), band_sum(win<7>(A, B)));
++    }
++};
++#define BAND_SWITCH(k, F)                                                                                              \
++    switch (k) {                                                                                                       \
++    case 2:                                                                                                            \
++        F(2);                                                                                                          \
++        break;                                                                                                         \
++    case 3:                                                                                                            \
++        F(3);                                                                                                          \
++        break;                                                                                                         \
++    case 4:                                                                                                            \
++        F(4);                                                                                                          \
++        break;                                                                                                         \
++    case 5:                                                                                                            \
++        F(5);                                                                                                          \
++        break;                                                                                                         \
++    case 6:                                                                                                            \
++        F(6);                                                                                                          \
++        break;                                                                                                         \
++    case 8:                                                                                                            \
++        F(8);                                                                                                          \
++        break;                                                                                                         \
++    case 10:                                                                                                           \
++        F(10);                                                                                                         \
++        break;                                                                                                         \
++    default:                                                                                                           \
++        break;                                                                                                         \
++    }
++// R: xr = (x*sgn) H_2048 / sqrt(2048); 512 threads per token
++inline void band_rotate(const device float* x, const device float* sgn, device float* o, threadgroup float* s, uint t) {
++    for (int i = 0; i < 4; i++) {
++        uint j = t + 512 * i;
++        s[j] = x[j] * sgn[j] * 0.0220970869f;
++    }
++    for (uint st = 1; st < 1024; st <<= 2) {
++        threadgroup_barrier(mem_flags::mem_threadgroup);
++        uint lo = t & (st - 1), b = ((t - lo) << 2) | lo;
++        float p = s[b], q = s[b + st], r = s[b + 2 * st], v = s[b + 3 * st];
++        float pq = p + q, pm = p - q, rv = r + v, rm = r - v;
++        s[b] = pq + rv;
++        s[b + st] = pm + rm;
++        s[b + 2 * st] = pq - rv;
++        s[b + 3 * st] = pm - rm;
++    }
++    threadgroup_barrier(mem_flags::mem_threadgroup);
++    float p = s[t], q = s[t + 1024], r = s[t + 512], v = s[t + 1536];
++    o[t] = p + q;
++    o[t + 1024] = p - q;
++    o[t + 512] = r + v;
++    o[t + 1536] = r - v;
++}
++template <int K2>
++inline float band_run(const device uint* t, const threadgroup float4* xs, const threadgroup float* sx, int nc,
++                      int lane) {
++    BandTile<K2> T(lane);
++    float acc = 0.f, sb = 0.f;
++    int g = lane & 1;
++    for (int c = 0; c < nc; c++) {
++        float4 p, q;
++        T.sums(t + c * 4 * K2, p, q);
++        acc += dot(xs[c * 4 + g * 2], p) + dot(xs[c * 4 + g * 2 + 1], q);
++        sb += sx[c * 2 + g];
++    }
++    return BAND_CB_K * acc + BAND_CB_B * sb;
++}
++// A: gate/up partial sums. threadgroup = (slot, gate|up, band, ksplit), 256 threads = 8 simdgroups, one row tile each
++inline void band_A(const device uint* tr, const device BandExpert* EX, const device int* sel, int ss,
++                   const device float* xr, device float* pa, int topk, threadgroup float4* xs, threadgroup float* sx,
++                   uint b, uint t, uint w, uint l) {
++    const int NC = BAND_H / BAND_KS;
++    int ks = b % BAND_KS;
++    b /= BAND_KS;
++    int band = b & 3;
++    b >>= 2;
++    int p = b & 1, slot = b >> 1, tok = slot / topk;
++    const device BandExpert& E = EX[sel[tok * ss + slot % topk]];
++    device float* out = pa + (((size_t)slot * 2 + p) * 4 + band) * BAND_KS * 128 + ks * 128;
++    int k = E.k2[4 * p + band];
++    if (!k) {
++        if (t < 128)
++            out[t] = 0.f;
++        return;
++    }
++    const device float* x = xr + (size_t)tok * BAND_H + ks * NC;
++    if (t < uint(NC / 4)) {
++        const device float4* X = (const device float4*)x;
++        xs[t] = X[t] * band_scale(E, 2 * p, E.cs[p][(ks * NC + t * 4) / 16]);
++    }
++    threadgroup_barrier(mem_flags::mem_threadgroup);
++    if (t < uint(NC / 8))
++        sx[t] = dot(xs[2 * t] + xs[2 * t + 1], float4(1.f));
++    threadgroup_barrier(mem_flags::mem_threadgroup);
++    const device uint* base = tr + E.off[4 * p + band] + (size_t)ks * (128 / BAND_KS) * 4 * k + (size_t)w * 128 * 4 * k;
++    float v = 0.f;
++#define BAND_FA(K) v = band_run<K>(base, xs, sx, 128 / BAND_KS, l)
++    BAND_SWITCH(k, BAND_FA)
++    v += simd_shuffle_xor(v, 1);
++    if (!(l & 1))
++        out[w * 16 + (l >> 1)] = v * E.go[k];
++}
++// B: activation + down partial sums. threadgroup = (slot, band, nsplit): 16 row tiles x 8 col tiles
++inline void band_B(const device uint* tr, const device BandExpert* EX, const device int* sel, int ss, int topk,
++                   const device float* pa, device float* pb, threadgroup float4* h, threadgroup float* sx, uint b,
++                   uint t, uint w, uint l) {
++    int ns = b % BAND_NS;
++    b /= BAND_NS;
++    int band = b & 3, slot = b >> 2;
++    const device BandExpert& E = EX[sel[slot / topk * ss + slot % topk]];
++    int k = E.k2[8 + band];
++    device float* out = pb + ((size_t)slot * 4 + band) * BAND_H + ns * (BAND_H / BAND_NS);
++    if (!k) {
++        out[t] = 0.f;
++        return;
++    }
++    if (t < 128) {
++        int col = band * 128 + t, n = BAND_I - 1 - col, nb = n >> 7, ni = n & 127;
++        float g = 0, u = 0;
++        const device float* P = pa + (size_t)slot * 2 * 4 * BAND_KS * 128;
++        for (int s = 0; s < BAND_KS; s++) {
++            g += P[(nb * BAND_KS + s) * 128 + ni];
++            u += P[((4 + nb) * BAND_KS + s) * 128 + ni];
++        }
++        g *= band_scale(E, 1, E.rs[0][n]);
++        u *= band_scale(E, 3, E.rs[1][n]);
++        ((threadgroup float*)h)[t] = g / (1.f + exp(-g)) * u * band_scale(E, 4, E.cs_d[col / 16]);
++    }
++    threadgroup_barrier(mem_flags::mem_threadgroup);
++    if (t < 16)
++        sx[t] = dot(h[2 * t] + h[2 * t + 1], float4(1.f));
++    threadgroup_barrier(mem_flags::mem_threadgroup);
++    const device uint* base = tr + E.off[8 + band] + (size_t)ns * (1024 / BAND_NS) * 4 * k;
++    for (int r = 0; r < 16 / BAND_NS; r++) {
++        float v = 0;
++        int rt = w * (16 / BAND_NS) + r;
++        const device uint* tp = base + (size_t)rt * 8 * 4 * k;
++#define BAND_FB(K) v = band_run<K>(tp, h, sx, 8, l)
++        BAND_SWITCH(k, BAND_FB)
++        v += simd_shuffle_xor(v, 1);
++        if (!(l & 1))
++            out[rt * 16 + (l >> 1)] = v * E.go[k];
++    }
++}
++// O: weighted sum over the token's experts
++inline void band_O(const device BandExpert* EX, const device int* sel, int ss, const device float* rw,
++                   const device float* pb, device float* out, int topk, uint m, uint r) {
++    float a = 0;
++    for (int s = 0; s < topk; s++) {
++        int slot = m * topk + s;
++        const device BandExpert& E = EX[sel[m * ss + s]];
++        const device float* P = pb + (size_t)slot * 4 * BAND_H + r;
++        a += (P[0] + P[BAND_H] + P[2 * BAND_H] + P[3 * BAND_H]) * band_scale(E, 5, E.rs_d[r]) * rw[slot];
++    }
++    out[(size_t)m * BAND_H + r] = a;
++}
++// ---- batched path (prompt reading): slots grouped by expert, one decode serves up to BAND_TB slots
++#define BAND_TB 8
++// G: serial counting sort of the S slots by expert -> groups [ng][1+TB] = {n, slot...}; empty groups get n = 0
++inline void band_G(const device int* sel, int ss, int topk, int S, device int* gr, int maxg) {
++    int cnt[257];
++    for (int i = 0; i < 257; i++)
++        cnt[i] = 0;
++    device int* ord = gr + maxg * (1 + BAND_TB);
++    for (int s = 0; s < S; s++)
++        cnt[sel[s / topk * ss + s % topk] + 1]++;
++    for (int i = 0; i < 256; i++)
++        cnt[i + 1] += cnt[i];
++    for (int s = 0; s < S; s++) {
++        int e = sel[s / topk * ss + s % topk];
++        ord[cnt[e]++] = s;
++    } // afterwards cnt[e] = end of expert e
++    int g = 0, a = 0;
++    for (int e = 0; e < 256; e++) {
++        int z = cnt[e];
++        while (a < z) {
++            int n = min(z - a, BAND_TB);
++            device int* r = gr + g * (1 + BAND_TB);
++            r[0] = n;
++            for (int i = 0; i < n; i++)
++                r[1 + i] = ord[a + i];
++            a += n;
++            g++;
++        }
++    }
++    for (; g < maxg; g++)
++        gr[g * (1 + BAND_TB)] = 0;
++}
++// xs is stored [position][slot]: every decoded value multiplies 8 slots at once
++template <int K2>
++inline void band_runN(const device uint* t, const threadgroup float4* xs, const threadgroup float4* sx, int nc,
++                      int lane, thread float4& r0, thread float4& r1) {
++    BandTile<K2> T(lane);
++    float4 s0 = 0.f, s1 = 0.f;
++    r0 = 0.f;
++    r1 = 0.f;
++    int g = lane & 1;
++    for (int c = 0; c < nc; c++) {
++        float4 p, q;
++        T.sums(t + c * 4 * K2, p, q);
++        const threadgroup float4* X = xs + (c * 16 + g * 8) * 2;
++        r0 += float4(X[0]) * p.x + float4(X[2]) * p.y + float4(X[4]) * p.z + float4(X[6]) * p.w + float4(X[8]) * q.x +
++              float4(X[10]) * q.y + float4(X[12]) * q.z + float4(X[14]) * q.w;
++        r1 += float4(X[1]) * p.x + float4(X[3]) * p.y + float4(X[5]) * p.z + float4(X[7]) * p.w + float4(X[9]) * q.x +
++              float4(X[11]) * q.y + float4(X[13]) * q.z + float4(X[15]) * q.w;
++        s0 += sx[(c * 2 + g) * 2];
++        s1 += sx[(c * 2 + g) * 2 + 1];
++    }
++    r0 = BAND_CB_K * r0 + BAND_CB_B * s0;
++    r1 = BAND_CB_K * r1 + BAND_CB_B * s1;
++    r0 += simd_shuffle_xor(r0, 1);
++    r1 += simd_shuffle_xor(r1, 1);
++}
++inline void band_A8(const device uint* tr, const device BandExpert* EX, const device int* sel, int ss,
++                    const device float* xr, device float* pa, int topk, const device int* gr, threadgroup float4* xs,
++                    threadgroup float4* sx, uint b, uint t, uint w, uint l) {
++    const int NC = BAND_H / BAND_KS;
++    int ks = b % BAND_KS;
++    b /= BAND_KS;
++    int band = b & 3;
++    b >>= 2;
++    int p = b & 1;
++    gr += (b >> 1) * (1 + BAND_TB);
++    int n = gr[0];
++    if (!n)
++        return;
++    int s0 = gr[1];
++    const device BandExpert& E = EX[sel[s0 / topk * ss + s0 % topk]];
++    int k = E.k2[4 * p + band];
++#define BAND_PA(i) (pa + (((size_t)gr[1 + (i)] * 2 + p) * 4 + band) * BAND_KS * 128 + ks * 128)
++    if (!k) {
++        if (t < 128)
++            for (int i = 0; i < n; i++)
++                BAND_PA(i)[t] = 0.f;
++        return;
++    }
++    for (uint j = t; j < uint(NC); j += 256) {
++        float sc = band_scale(E, 2 * p, E.cs[p][(ks * NC + j) / 16]);
++        float v[BAND_TB];
++        for (int i = 0; i < BAND_TB; i++)
++            v[i] = i < n ? xr[(size_t)(gr[1 + i] / topk) * BAND_H + ks * NC + j] * sc : 0.f;
++        xs[2 * j] = float4(v[0], v[1], v[2], v[3]);
++        xs[2 * j + 1] = float4(v[4], v[5], v[6], v[7]);
++    }
++    threadgroup_barrier(mem_flags::mem_threadgroup);
++    if (t < uint(NC / 8)) {
++        float4 a = 0.f, c = 0.f;
++        for (int j = 0; j < 8; j++) {
++            a += float4(xs[(8 * t + j) * 2]);
++            c += float4(xs[(8 * t + j) * 2 + 1]);
++        }
++        sx[2 * t] = a;
++        sx[2 * t + 1] = c;
++    }
++    threadgroup_barrier(mem_flags::mem_threadgroup);
++    const device uint* base = tr + E.off[4 * p + band] + (size_t)ks * (128 / BAND_KS) * 4 * k + (size_t)w * 128 * 4 * k;
++    float4 r0 = 0.f, r1 = 0.f;
++#define BAND_FA8(K) band_runN<K>(base, xs, sx, 128 / BAND_KS, l, r0, r1)
++    BAND_SWITCH(k, BAND_FA8)
++    if (!(l & 1))
++        for (int i = 0; i < n; i++)
++            BAND_PA(i)[w * 16 + (l >> 1)] = (i < 4 ? r0[i] : r1[i - 4]) * E.go[k];
++}
++inline void band_B8(const device uint* tr, const device BandExpert* EX, const device int* sel, int ss, int topk,
++                    const device float* pa, device float* pb, const device int* gr, threadgroup float4* h,
++                    threadgroup float4* sx, uint b, uint t, uint w, uint l) {
++    int ns = b % BAND_NS;
++    b /= BAND_NS;
++    int band = b & 3;
++    gr += (b >> 2) * (1 + BAND_TB);
++    int n = gr[0];
++    if (!n)
++        return;
++    int s0 = gr[1];
++    const device BandExpert& E = EX[sel[s0 / topk * ss + s0 % topk]];
++    int k = E.k2[8 + band];
++#define BAND_PB(i) (pb + ((size_t)gr[1 + (i)] * 4 + band) * BAND_H + ns * (BAND_H / BAND_NS))
++    if (!k) {
++        for (int i = 0; i < n; i++)
++            BAND_PB(i)[t] = 0.f;
++        return;
++    }
++    if (t < 128) {
++        int col = band * 128 + t, c = BAND_I - 1 - col, nb = c >> 7, ni = c & 127;
++        float sg = band_scale(E, 1, E.rs[0][c]), su = band_scale(E, 3, E.rs[1][c]) * band_scale(E, 4, E.cs_d[col / 16]);
++        float v[BAND_TB];
++        for (int i = 0; i < BAND_TB; i++) {
++            float g = 0, u = 0;
++            v[i] = 0.f;
++            if (i >= n)
++                continue;
++            const device float* P = pa + (size_t)gr[1 + i] * 2 * 4 * BAND_KS * 128;
++            for (int s = 0; s < BAND_KS; s++) {
++                g += P[(nb * BAND_KS + s) * 128 + ni];
++                u += P[((4 + nb) * BAND_KS + s) * 128 + ni];
++            }
++            g *= sg;
++            v[i] = g / (1.f + exp(-g)) * u * su;
++        }
++        h[2 * t] = float4(v[0], v[1], v[2], v[3]);
++        h[2 * t + 1] = float4(v[4], v[5], v[6], v[7]);
++    }
++    threadgroup_barrier(mem_flags::mem_threadgroup);
++    if (t < 16) {
++        float4 a = 0.f, c = 0.f;
++        for (int j = 0; j < 8; j++) {
++            a += h[(8 * t + j) * 2];
++            c += h[(8 * t + j) * 2 + 1];
++        }
++        sx[2 * t] = a;
++        sx[2 * t + 1] = c;
++    }
++    threadgroup_barrier(mem_flags::mem_threadgroup);
++    const device uint* base = tr + E.off[8 + band] + (size_t)ns * (1024 / BAND_NS) * 4 * k;
++    for (int r = 0; r < 16 / BAND_NS; r++) {
++        float4 r0 = 0.f, r1 = 0.f;
++        int rt = w * (16 / BAND_NS) + r;
++        const device uint* tp = base + (size_t)rt * 8 * 4 * k;
++#define BAND_FB8(K) band_runN<K>(tp, h, sx, 8, l, r0, r1)
++        BAND_SWITCH(k, BAND_FB8)
++        if (!(l & 1))
++            for (int i = 0; i < n; i++)
++                BAND_PB(i)[rt * 16 + (l >> 1)] = (i < 4 ? r0[i] : r1[i - 4]) * E.go[k];
++    }
++}
++
++kernel void kernel_band_r(device const float* x [[buffer(0)]], device const float* sgn [[buffer(1)]],
++                          device float* o [[buffer(2)]], uint3 g [[threadgroup_position_in_grid]],
++                          uint3 t [[thread_position_in_threadgroup]]) {
++    threadgroup float s[2048];
++    band_rotate(x + (size_t)g.x * 2048, sgn, o + (size_t)g.x * 2048, s, t.x);
++}
++kernel void kernel_band_a(constant int2& a [[buffer(0)]], device const uint* tr [[buffer(1)]],
++                          device const BandExpert* EX [[buffer(2)]], device const int* sel [[buffer(3)]],
++                          device const float* xr [[buffer(4)]], device float* pa [[buffer(5)]],
++                          uint3 g [[threadgroup_position_in_grid]], uint3 t [[thread_position_in_threadgroup]],
++                          uint w [[simdgroup_index_in_threadgroup]], uint l [[thread_index_in_simdgroup]]) {
++    threadgroup float4 xs[128];
++    threadgroup float sx[64];
++    band_A(tr, EX, sel, a.y, xr, pa, a.x, xs, sx, g.x, t.x, w, l);
++}
++kernel void kernel_band_b(constant int2& a [[buffer(0)]], device const uint* tr [[buffer(1)]],
++                          device const BandExpert* EX [[buffer(2)]], device const int* sel [[buffer(3)]],
++                          device const float* pa [[buffer(4)]], device float* pb [[buffer(5)]],
++                          uint3 g [[threadgroup_position_in_grid]], uint3 t [[thread_position_in_threadgroup]],
++                          uint w [[simdgroup_index_in_threadgroup]], uint l [[thread_index_in_simdgroup]]) {
++    threadgroup float4 h[32];
++    threadgroup float sx[16];
++    band_B(tr, EX, sel, a.y, a.x, pa, pb, h, sx, g.x, t.x, w, l);
++}
++kernel void kernel_band_g(constant int4& a [[buffer(0)]], device const int* sel [[buffer(1)]],
++                          device int* gr [[buffer(2)]]) {
++    band_G(sel, a.y, a.x, a.z, gr, a.w);
++}
++kernel void kernel_band_a8(constant int2& a [[buffer(0)]], device const uint* tr [[buffer(1)]],
++                           device const BandExpert* EX [[buffer(2)]], device const int* sel [[buffer(3)]],
++                           device const float* xr [[buffer(4)]], device float* pa [[buffer(5)]],
++                           device const int* gr [[buffer(6)]], uint3 g [[threadgroup_position_in_grid]],
++                           uint3 t [[thread_position_in_threadgroup]], uint w [[simdgroup_index_in_threadgroup]],
++                           uint l [[thread_index_in_simdgroup]]) {
++    threadgroup float4 xs[1024];
++    threadgroup float4 sx[128];
++    band_A8(tr, EX, sel, a.y, xr, pa, a.x, gr, xs, sx, g.x, t.x, w, l);
++}
++kernel void kernel_band_b8(constant int2& a [[buffer(0)]], device const uint* tr [[buffer(1)]],
++                           device const BandExpert* EX [[buffer(2)]], device const int* sel [[buffer(3)]],
++                           device const float* pa [[buffer(4)]], device float* pb [[buffer(5)]],
++                           device const int* gr [[buffer(6)]], uint3 g [[threadgroup_position_in_grid]],
++                           uint3 t [[thread_position_in_threadgroup]], uint w [[simdgroup_index_in_threadgroup]],
++                           uint l [[thread_index_in_simdgroup]]) {
++    threadgroup float4 h[256];
++    threadgroup float4 sx[32];
++    band_B8(tr, EX, sel, a.y, a.x, pa, pb, gr, h, sx, g.x, t.x, w, l);
++}
++kernel void kernel_band_o(constant int2& a [[buffer(0)]], device const BandExpert* EX [[buffer(1)]],
++                          device const int* sel [[buffer(2)]], device const float* rw [[buffer(3)]],
++                          device const float* pb [[buffer(4)]], device float* o [[buffer(5)]],
++                          uint3 g [[thread_position_in_grid]]) {
++    band_O(EX, sel, a.y, rw, pb, o, a.x, g.y, g.x);
++}
+diff --git a/ggml/src/ggml.c b/ggml/src/ggml.c
+index 9ff564a..a0aa3ae 100644
+--- a/ggml/src/ggml.c
++++ b/ggml/src/ggml.c
+@@ -1108,6 +1108,7 @@ static const char * GGML_OP_NAME[GGML_OP_COUNT] = {
+     "DSV4_HC_COMB",
+     "DSV4_HC_PRE",
+     "DSV4_HC_POST",
++    "BAND_MOE",
+     "TOP_K_MASK",
+ 
+     "UNARY",
+@@ -1130,7 +1131,7 @@ static const char * GGML_OP_NAME[GGML_OP_COUNT] = {
+     "SIGMOID_BACK",
+ };
+ 
+-static_assert(GGML_OP_COUNT == 101, "GGML_OP_COUNT != 101");
++static_assert(GGML_OP_COUNT == 102, "GGML_OP_COUNT != 101");
+ 
+ static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
+     "none",
+@@ -1225,6 +1226,7 @@ static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
+     "dsv4_hc_comb(mixes, scale, base)",
+     "dsv4_hc_pre(x, weights)",
+     "dsv4_hc_post(x, residual, post, comb)",
++    "band_moe(x, sel, w, trellis, side, sign)",
+     "top_k_mask(mask, top_k, score, blocks, extra)",
+ 
+     "unary(x)",
+@@ -1247,7 +1249,7 @@ static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
+     "sigmoid_back(x)",
+ };
+ 
+-static_assert(GGML_OP_COUNT == 101, "GGML_OP_COUNT != 101");
++static_assert(GGML_OP_COUNT == 102, "GGML_OP_COUNT != 101");
+ 
+ static_assert(GGML_OP_POOL_COUNT == 2, "GGML_OP_POOL_COUNT != 2");
+ 
+@@ -6824,6 +6826,18 @@ struct ggml_tensor * ggml_dsv4_hc_pre_gated(
+ 
+ // ggml_dsv4_hc_post
+ 
++struct ggml_tensor * ggml_band_moe(struct ggml_context * ctx, struct ggml_tensor * x, struct ggml_tensor * sel, struct ggml_tensor * w,
++        struct ggml_tensor * trellis, struct ggml_tensor * side, struct ggml_tensor * sign) {
++    GGML_ASSERT(x->type == GGML_TYPE_F32 && x->ne[0] == 2048 && ggml_is_contiguous(x) && ggml_is_matrix(x));
++    GGML_ASSERT(sel->type == GGML_TYPE_I32 && sel->ne[1] == x->ne[1]);
++    GGML_ASSERT(w->type == GGML_TYPE_F32 && ggml_is_contiguous(w) && ggml_nelements(w) == sel->ne[0]*sel->ne[1]);
++    GGML_ASSERT(side->ne[0] == 3512);
++    struct ggml_tensor * result = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, x->ne[0], x->ne[1]);
++    result->op = GGML_OP_BAND_MOE;
++    result->src[0] = x; result->src[1] = sel; result->src[2] = w; result->src[3] = trellis; result->src[4] = side; result->src[5] = sign;
++    return result;
++}
++
+ struct ggml_tensor * ggml_dsv4_hc_post(
+         struct ggml_context * ctx,
+         struct ggml_tensor  * x,
+diff --git a/src/llama-arch.cpp b/src/llama-arch.cpp
+index bfd0b65..bf1b3a7 100644
+--- a/src/llama-arch.cpp
++++ b/src/llama-arch.cpp
+@@ -578,6 +578,7 @@ static const std::map<llm_tensor, const char *> LLM_TENSOR_NAMES = {
+     { LLM_TENSOR_FFN_DOWN_EXP,                           "blk.%d.ffn_down.%d" },
+     { LLM_TENSOR_FFN_UP_EXP,                             "blk.%d.ffn_up.%d" },
+     { LLM_TENSOR_FFN_GATE_EXPS,                          "blk.%d.ffn_gate_exps" },
++    { LLM_TENSOR_FFN_BAND,                               "blk.%d.ffn_band" },
+     { LLM_TENSOR_FFN_GATE_UP_EXPS,                       "blk.%d.ffn_gate_up_exps" },
+     { LLM_TENSOR_FFN_DOWN_EXPS,                          "blk.%d.ffn_down_exps" },
+     { LLM_TENSOR_FFN_UP_EXPS,                            "blk.%d.ffn_up_exps" },
+@@ -1247,6 +1248,7 @@ static const std::map<llm_tensor, llm_tensor_info> LLM_TENSOR_INFOS = {
+     {LLM_TENSOR_FFN_DOWN_EXPS,              {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT_ID}},
+     {LLM_TENSOR_FFN_GATE_EXPS,              {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT_ID}},
+     {LLM_TENSOR_FFN_UP_EXPS,                {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT_ID}},
++    {LLM_TENSOR_FFN_BAND,                   {LLM_TENSOR_LAYER_REPEATING, GGML_OP_BAND_MOE}},
+     {LLM_TENSOR_FFN_GATE_UP_EXPS,           {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT_ID}},
+     {LLM_TENSOR_FFN_DOWN_CHEXPS,            {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT_ID}},
+     {LLM_TENSOR_FFN_GATE_CHEXPS,            {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT_ID}},
+diff --git a/src/llama-arch.h b/src/llama-arch.h
+index 4c55e72..7afceb6 100644
+--- a/src/llama-arch.h
++++ b/src/llama-arch.h
+@@ -626,6 +626,7 @@ enum llm_tensor {
+     LLM_TENSOR_FFN_GATE_EXPS,
+     LLM_TENSOR_FFN_UP_EXPS,
+     LLM_TENSOR_FFN_GATE_UP_EXPS,
++    LLM_TENSOR_FFN_BAND,
+     LLM_TENSOR_FFN_DOWN_SHEXP,
+     LLM_TENSOR_FFN_GATE_SHEXP,
+     LLM_TENSOR_FFN_UP_SHEXP,
+diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
+index eaaa29f..8f262be 100644
+--- a/src/llama-graph.cpp
++++ b/src/llama-graph.cpp
+@@ -2703,6 +2703,17 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+     // compute the expert input before the slot lookup, so that the scheduler prefetches it for the CPU part (the router can read a different tensor)
+     ggml_build_forward_expand(gf, cur);
+ 
++    if (il >= 0 && model.layers[il].ffn_band_trellis) {   // band-format experts: one op does rotation, trellis decode, SwiGLU and the weighted sum
++        const auto & lb = model.layers[il];
++        ggml_tensor * bx = cur->type == GGML_TYPE_F32 ? cur : ggml_cast(ctx0, cur, GGML_TYPE_F32);
++        if (!ggml_is_contiguous(bx)) { bx = ggml_cont(ctx0, bx); }
++        ggml_tensor * bw = ggml_reshape_2d(ctx0, weights, n_expert_used, n_tokens);
++        if (bw->type != GGML_TYPE_F32) { bw = ggml_cast(ctx0, bw, GGML_TYPE_F32); }
++        ggml_tensor * out = ggml_band_moe(ctx0, bx, selected_experts, bw, lb.ffn_band_trellis, lb.ffn_band_side, lb.ffn_band_sign);
++        cb(out, "ffn_moe_out", il);
++        return out;
++    }
++
+     // the experts of host-resident layers may be read from the MoE cache (see llama_moe_cache::build_lookup)
+     const llama_moe_cache_lookup cache = moe_cache == nullptr ? llama_moe_cache_lookup{} :
+         moe_cache->build_lookup(*this, { il, up_exps, gate_exps, down_exps, gate_up_exps, weight_before_ffn, up_exps_b || gate_exps_b || gate_up_exps_b }, selected_experts);
+diff --git a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
+index 43d001b..1053f79 100644
+--- a/src/llama-model-loader.cpp
++++ b/src/llama-model-loader.cpp
+@@ -1022,7 +1022,7 @@ const struct ggml_tensor * llama_model_loader::check_tensor_dims(
+ static bool weight_buft_supported(const llama_hparams & hparams, ggml_tensor * w, const ggml_tensor * scale_meta, ggml_op op, ggml_backend_buffer_type_t buft, ggml_backend_dev_t dev) {
+     GGML_ASSERT(w != nullptr);
+ 
+-    if (op == GGML_OP_NONE) {
++    if (op == GGML_OP_NONE || op == GGML_OP_BAND_MOE) {
+         return true;
+     }
+ 
+diff --git a/src/llama-model.h b/src/llama-model.h
+index ec15ae7..dc3a490 100644
+--- a/src/llama-model.h
++++ b/src/llama-model.h
+@@ -370,6 +370,7 @@ struct llama_layer {
+     struct ggml_tensor * ffn_down_exps     = nullptr;
+     struct ggml_tensor * ffn_up_exps       = nullptr;
+     struct ggml_tensor * ffn_gate_up_exps  = nullptr;
++    struct ggml_tensor * ffn_band_trellis = nullptr, * ffn_band_side = nullptr, * ffn_band_sign = nullptr;
+     struct ggml_tensor * ffn_gate_inp_b    = nullptr;
+     struct ggml_tensor * ffn_gate_exps_b   = nullptr;
+     struct ggml_tensor * ffn_down_exps_b   = nullptr;
+diff --git a/src/models/qwen4exp.cpp b/src/models/qwen4exp.cpp
+index 8471746..91da14f 100644
+--- a/src/models/qwen4exp.cpp
++++ b/src/models/qwen4exp.cpp
+@@ -345,8 +345,16 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
+         }
+ 
+         layer.ffn_gate_inp  = create_tensor(tn(LLM_TENSOR_FFN_GATE_INP,  "weight", il), { n_embd, n_expert }, flags);
+-        layer.ffn_down_exps = create_tensor(tn(LLM_TENSOR_FFN_DOWN_EXPS, "weight", il), { n_ff_exp, n_embd, n_expert }, flags);
+-        create_tensor_gate_up_exps(layer, il, n_embd, n_ff_exp, n_expert, flags);
++        // experts in the band format (https://github.com/Mrsparky-lab/band-moe) come as one blob per layer
++        const auto * band_w = ml.get_weight(tn(LLM_TENSOR_FFN_BAND, "trellis", il).str().c_str());
++        if (band_w) {
++            layer.ffn_band_trellis = create_tensor(tn(LLM_TENSOR_FFN_BAND, "trellis", il), { band_w->tensor->ne[0] }, flags);
++            layer.ffn_band_side    = create_tensor(tn(LLM_TENSOR_FFN_BAND, "side",    il), { 3512, n_expert }, flags);
++            layer.ffn_band_sign    = create_tensor(tn(LLM_TENSOR_FFN_BAND, "sign",    il), { n_embd }, flags);
++        } else {
++            layer.ffn_down_exps = create_tensor(tn(LLM_TENSOR_FFN_DOWN_EXPS, "weight", il), { n_ff_exp, n_embd, n_expert }, flags);
++            create_tensor_gate_up_exps(layer, il, n_embd, n_ff_exp, n_expert, flags);
++        }
+ 
+         layer.ffn_gate_inp_shexp = create_tensor(tn(LLM_TENSOR_FFN_GATE_INP_SHEXP, "weight", il), { n_embd }, flags);
+         layer.ffn_gate_shexp     = create_tensor(tn(LLM_TENSOR_FFN_GATE_SHEXP,     "weight", il), { n_embd, n_ff_shexp }, flags);

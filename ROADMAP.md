@@ -9,7 +9,7 @@ If we try yours, we'll post the result there with credit to you.
 ## Being worked on
 
 - **A better 1.5-bit build.** First in line: tuning only the scales, taught by the original model. After that, finding out which layers cause wrong answers.
-- **A Mac version.** It runs on one MacBook inside a modified llama.cpp. We're preparing the install and measuring which Macs it fits.
+- **More Macs.** The [Mac version](mac/README.md) is out, tested on one MacBook. Next: reports from smaller ones, and faster reading of long prompts.
 - **Windows.** An installer and steps are [prepared](WINDOWS.md), for Windows itself and for WSL2. The Windows installer passes on a machine without a graphics card. Nobody has run the model there yet, and we have no Windows PC. We need testers.
 - **Public app tasks.** Our 17 app tasks are private, so nobody can check those scores. We're writing a new set that anyone can run.
 

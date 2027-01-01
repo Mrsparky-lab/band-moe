@@ -2,3 +2,6 @@
 third_party/
 __pycache__/
 *.so
+mac/llama.cpp/
+mac/llama.cpp.new/
+mac/selftest

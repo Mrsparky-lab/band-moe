@@ -28,6 +28,7 @@ The 1.5-bit build is for small memory and makes more mistakes: see the results. 
 ## What you need
 
 - Linux and an NVIDIA card of the RTX 30 series or newer. Tested: RTX 3060 12 GB (x86) and DGX Spark (ARM). Nothing else yet.
+  **On a Mac with Apple silicon, follow [mac/README.md](mac/README.md) instead.** It has its own files and installer.
   For Windows there are [instructions](WINDOWS.md), not yet tried with a graphics card.
 - GPU memory of the 1.5-bit build on the 3060: 9.6 GiB with 8k tokens of context, 10.2 with 32k, 10.9 with 64k. 96k does not fit in 12 GB.
   With guess-ahead and 40k of context it takes 11.0 GiB, so the card is nearly full then.
@@ -134,12 +135,12 @@ more bits has been done before. We found no earlier example of a separate rate f
 
 - `band_moe/` the decoder, the GPU kernels and the ExLlamaV3 plug-in
 - `builder/` makes the files ([how](builder/README.md)); needs a much bigger GPU than running them
+- `mac/` the version for Apple chips: a patch for llama.cpp, with its own installer
 - `examples/`, `tests/`
 
 ## Later
 
-1. **A reader for Apple chips.** It works here inside llama.cpp on one MacBook, but is not ready to share.
-2. **Moving bits:** experts in current use are swapped for 2-bit copies from system memory while it writes. It helps on first tries; once repairs are
+- **Moving bits:** experts in current use are swapped for 2-bit copies from system memory while it writes. It helps on first tries; once repairs are
    allowed it gave us nothing extra (11.7 of 17 tasks with hidden tests, against 11.0 for plain 1.5 bits with the same method: not a clear difference), so it is not urgent.
 
 ## Credits and licence

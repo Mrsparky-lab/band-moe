@@ -4,7 +4,8 @@ Help is welcome, even if it's just your numbers.
 
 ## Known issues
 
-- **NVIDIA on Linux only** ([Windows](WINDOWS.md) installs, but nobody has run the model there yet), RTX 30 series or newer. We have run it on two kinds of machine: a DGX Spark, and one ordinary x86 PC with an RTX 3060 12 GB (Ubuntu 26.04, Python 3.14). On that PC the 1.5-bit build passed the self-test and gave the same score on 40 coding problems as on the Spark (36).
+- **Linux for NVIDIA cards** ([Windows](WINDOWS.md) installs, but nobody has run the model there yet), RTX 30 series or newer. We have run it on two kinds of machine: a DGX Spark, and one ordinary x86 PC with an RTX 3060 12 GB (Ubuntu 26.04, Python 3.14). On that PC the 1.5-bit build passed the self-test and gave the same score on 40 coding problems as on the Spark (36).
+- **Only one Mac tried,** an M5 Max with 48 GB. It needs Apple silicon. See [mac/README.md](mac/README.md) for the limits there.
 - **Very new Linux versions clash with CUDA 13.0** (glibc 2.42 or later). The installer adapts two lines in its own copy of an NVIDIA header. If you use your own CUDA instead, with `NVCC=...`, you may have to do the same.
 - **Tied to ExLlamaV3 1.7.6.** We replace one of its internal classes, so other versions may break it.
 - **One model.** The sizes of Qwen4-35B-A3B are fixed in the kernels.
@@ -27,7 +28,7 @@ Each of these has an [open task](https://github.com/Mrsparky-lab/band-moe/issues
 - **Windows.** The installer works, but nobody has tried it [with a graphics card](WINDOWS.md) yet. A short report script tells us how far it got.
 - **Other cards.** Run `python tests/selftest.py`, then tell us your tokens a second.
 - **Speed inside the engine:** the 1.1 ms above.
-- **Apple chips, next on our list.** We have a llama.cpp version that runs on one MacBook and isn't cleaned up yet. If you could test it on your Mac, open an issue with the model and memory.
+- **Other Macs.** Ours is an M5 Max with 48 GB. We'd love to hear from smaller ones, above all with 16 or 24 GB: follow [mac/README.md](mac/README.md) and tell us the model, its memory and the tokens a second.
 - **An AMD reader.** [FORMAT.md](FORMAT.md) has everything needed.
 - **Independent scores,** on any test. Good or bad, we'd like to see them.
 - **Better tuning text,** above all for prose.

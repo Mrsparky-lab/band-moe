@@ -1,6 +1,7 @@
 """HumanEval with thinking off, greedy, in two steps:
 
     python tests/humaneval.py write MODEL_DIR answers.jsonl [--all]            needs the GPU, runs no model code
+    python tests/humaneval.py write http://127.0.0.1:8080 answers.jsonl        the same through a running server (Mac)
     python tests/humaneval.py grade answers.jsonl --run-generated-code         needs no GPU
 
 WARNING: grading RUNS CODE WRITTEN BY THE MODEL on your machine. Each program gets its own process and 15 seconds, but
@@ -27,29 +28,48 @@ def load_problems(path):
     return [json.loads(x) for x in (gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data).splitlines()]
 
 
-def write(a):
+def through_server(url):
+    """-> function: messages -> answer, tokens. For mac/server.sh or any OpenAI-style server."""
+    def ask(messages):
+        body = {"messages": messages, "temperature": 0, "max_tokens": 2048, "chat_template_kwargs": {"enable_thinking": False}}
+        request = urllib.request.Request(url + "/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
+        r = json.loads(urllib.request.urlopen(request, timeout=1800).read())
+        return r["choices"][0]["message"]["content"] or "", r["usage"]["completion_tokens"]
+    return ask
+
+
+def through_exllamav3(a):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from band_moe.load import load, prompt_ids
     generator, tokenizer, stops = load(a.model, a.experts, 8192, not a.no_guess_ahead)
     from exllamav3 import Job
     from exllamav3.generator.sampler import ArgmaxSampler
+
+    def ask(messages):
+        _, ids = prompt_ids(tokenizer, messages, "off")
+        generator.enqueue(Job(input_ids=ids, max_new_tokens=2048, sampler=ArgmaxSampler(), stop_conditions=stops,
+                              decode_special_tokens=True))
+        answer, tokens = "", 0
+        while generator.num_remaining_jobs():
+            for r in generator.iterate():
+                if r.get("stage") == "streaming":
+                    answer += r.get("text", "")
+                    tokens += int(r["token_ids"].numel()) if r.get("token_ids") is not None else 0
+        return answer, tokens
+    return ask
+
+
+def write(a):
+    ask = through_server(a.model.rstrip("/")) if a.model.startswith("http") else through_exllamav3(a)
     problems = load_problems(a.problems)
     if not a.all:
         problems = problems[:160:4]
     tokens, start = 0, time.time()
     with open(a.answers, "w") as f:
         for p in problems:
-            messages = [{"role": "system", "content": "You are a careful Python programmer."},
-                        {"role": "user", "content": ASK + p["prompt"]}]
-            _, ids = prompt_ids(tokenizer, messages, "off")
-            generator.enqueue(Job(input_ids=ids, max_new_tokens=2048, sampler=ArgmaxSampler(), stop_conditions=stops,
-                                  decode_special_tokens=True))
-            answer = ""
-            while generator.num_remaining_jobs():
-                for r in generator.iterate():
-                    if r.get("stage") == "streaming":
-                        answer += r.get("text", "")
-                        tokens += int(r["token_ids"].numel()) if r.get("token_ids") is not None else 0
+            answer, n = ask([{"role": "system", "content": "You are a careful Python programmer."},
+                             {"role": "user", "content": ASK + p["prompt"]}])
+            tokens += n
             f.write(json.dumps({"task_id": p["task_id"], "answer": answer.split("</think>")[-1]}) + "\n")
             f.flush()
     print(f"WROTE {len(problems)} answers, {tokens} tokens in {time.time() - start:.0f} s")

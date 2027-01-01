@@ -5,9 +5,9 @@ name: installs and CPU checks
 on:
   push:
     branches: [main]
-    paths: [".github/workflows/checks.yml", "band_moe/**", "builder/**", "examples/**", "tests/**", "install.*", "requirements*.txt", ".gitattributes", "!**.md"]
+    paths: [".github/workflows/checks.yml", "band_moe/**", "builder/**", "mac/**", "examples/**", "tests/**", "install.*", "requirements*.txt", ".gitattributes", "!**.md"]
   pull_request:     # the same list
-    paths: [".github/workflows/checks.yml", "band_moe/**", "builder/**", "examples/**", "tests/**", "install.*", "requirements*.txt", ".gitattributes", "!**.md"]
+    paths: [".github/workflows/checks.yml", "band_moe/**", "builder/**", "mac/**", "examples/**", "tests/**", "install.*", "requirements*.txt", ".gitattributes", "!**.md"]
   workflow_dispatch:
     inputs:
       full:
@@ -78,7 +78,19 @@ jobs:
         shell: cmd
         run: python tests\report.py
 
-  # A Mac job belongs here once the Mac version is in: macos-15 is free too, with 7 GB of memory, so build and kernel checks only.
+  mac:
+    name: macos-15, kernels for Apple chips
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1       # v7.0.1
+        with:
+          persist-credentials: false
+      - name: mac/install.sh without the self-test
+        run: NO_GPU=1 ./mac/install.sh
+      - name: self-test, if this virtual machine's graphics can run it
+        continue-on-error: true
+        run: cd mac && ./selftest selftest.gguf
 
   full:
     name: full install, ${{ matrix.os }}
