@@ -26,7 +26,7 @@ The 1.5-bit build is for small memory and makes more mistakes: see the results. 
 ## What you need
 
 - Linux and an NVIDIA card of the RTX 30 series or newer. Tested: RTX 3060 12 GB (x86) and DGX Spark (ARM). Nothing else yet.
-  For Windows there are [untested instructions](WINDOWS.md).
+  For Windows there are [instructions](WINDOWS.md), not yet tried with a graphics card.
 - GPU memory of the 1.5-bit build on the 3060: 9.6 GiB with 8k tokens of context, 10.2 with 32k, 10.9 with 64k. 96k does not fit in 12 GB.
   With guess-ahead and 40k of context it takes 11.0 GiB, so the card is nearly full then.
   The 2-bit build takes 1.9 GiB more: 11.6 GiB with 8k on the Spark. We have not tried it on a 12 GB card; EXL3 files of that size did not fit on ours.

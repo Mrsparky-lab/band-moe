@@ -1,6 +1,7 @@
-# Windows: not tested yet
+# Windows: installs, but not tried with a card yet
 
-**Nobody has run this on Windows yet, and we have no Windows PC.** Everything below comes from documentation and from tests on Linux.
+**Nobody has run the model on Windows yet, and we have no Windows PC.** The installer (way A) has passed on GitHub's Windows Server 2025 machines, which have no
+graphics card. WSL2 (way B) is untested. The rest comes from documentation and from tests on Linux.
 If you try it, good or bad, please tell us in [the open task](https://github.com/Mrsparky-lab/band-moe/issues/3).
 
 There are two ways. Both need an **RTX 30, 40 or 50 card with at least 12 GB** and an [NVIDIA driver](https://www.nvidia.com/drivers) of version

@@ -1,4 +1,4 @@
-# UNTESTED: nobody has run this on Windows yet. See WINDOWS.md.
+# Tested on Windows Server 2025 without a graphics card. Not yet with one. See WINDOWS.md.
 # Installs everything into .\.venv and runs the self-test. Needs 64-bit Windows 10 or 11, an NVIDIA driver (580 or newer)
 # and Python 3.12 to 3.14 from python.org. No compiler and no administrator rights. Nothing outside this folder is changed,
 # except that pip keeps its usual download cache.

@@ -4,7 +4,7 @@ Help is welcome, even if it's just your numbers.
 
 ## Known issues
 
-- **NVIDIA on Linux only** ([Windows is untested](WINDOWS.md)), RTX 30 series or newer. We have run it on two kinds of machine: a DGX Spark, and one ordinary x86 PC with an RTX 3060 12 GB (Ubuntu 26.04, Python 3.14). On that PC the 1.5-bit build passed the self-test and gave the same score on 40 coding problems as on the Spark (36).
+- **NVIDIA on Linux only** ([Windows](WINDOWS.md) installs, but nobody has run the model there yet), RTX 30 series or newer. We have run it on two kinds of machine: a DGX Spark, and one ordinary x86 PC with an RTX 3060 12 GB (Ubuntu 26.04, Python 3.14). On that PC the 1.5-bit build passed the self-test and gave the same score on 40 coding problems as on the Spark (36).
 - **Very new Linux versions clash with CUDA 13.0** (glibc 2.42 or later). The installer adapts two lines in its own copy of an NVIDIA header. If you use your own CUDA instead, with `NVCC=...`, you may have to do the same.
 - **Tied to ExLlamaV3 1.7.6.** We replace one of its internal classes, so other versions may break it.
 - **One model.** The sizes of Qwen4-35B-A3B are fixed in the kernels.
@@ -24,7 +24,7 @@ Help is welcome, even if it's just your numbers.
 
 Each of these has an [open task](https://github.com/Mrsparky-lab/band-moe/issues) you can pick up. [ROADMAP.md](ROADMAP.md) lists what we already tried.
 
-- **Windows.** [The steps](WINDOWS.md) are untested. A short report script tells us how far it got.
+- **Windows.** The installer works, but nobody has tried it [with a graphics card](WINDOWS.md) yet. A short report script tells us how far it got.
 - **Other cards.** Run `python tests/selftest.py`, then tell us your tokens a second.
 - **Speed inside the engine:** the 1.1 ms above.
 - **Apple chips, next on our list.** We have a llama.cpp version that runs on one MacBook and isn't cleaned up yet. If you could test it on your Mac, open an issue with the model and memory.
