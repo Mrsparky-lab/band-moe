@@ -2,7 +2,10 @@
 # Installs everything into ./.venv and runs the self-test. Needs Linux, an NVIDIA driver (580 or newer), Python 3.12 to
 # 3.14 with venv and header files, git and a C++ compiler. NVIDIA's CUDA compiler is installed into .venv too; nothing outside this folder
 # is changed. Compiling ExLlamaV3 takes most of the time; MAX_JOBS=4 ./install.sh uses fewer processors.
+# For the automatic checks, on machines without a card: NO_CARD=1 builds for RTX 30 and skips the tests that need a card;
+# NO_ENGINE=1 also leaves ExLlamaV3 out. Both are useless for running the model.
 set -eo pipefail
+[ -z "$NO_CARD" ] || ARCH=${ARCH:-8.6}
 cd "$(dirname "$0")"
 if [ -d /usr/lib/wsl/lib ]; then    # Linux inside Windows (WSL2), see WINDOWS.md; not tested yet
     PATH=$PATH:/usr/lib/wsl/lib     # where Windows puts nvidia-smi
@@ -12,7 +15,7 @@ if [ -d /usr/lib/wsl/lib ]; then    # Linux inside Windows (WSL2), see WINDOWS.m
     [ "$jobs" -lt "$(nproc)" ] || jobs=$(nproc)
     export MAX_JOBS=${MAX_JOBS:-$jobs}
 fi
-for tool in git g++ nvidia-smi "${PYTHON:-python3}"; do
+for tool in git g++ $([ -n "$NO_CARD" ] || echo nvidia-smi) "${PYTHON:-python3}"; do
     command -v "$tool" > /dev/null || { echo "$tool is missing, please install it first"; exit 1; }
 done
 "${PYTHON:-python3}" -c 'import sys; sys.exit(not (3, 12) <= sys.version_info[:2] <= (3, 14))' ||
@@ -46,7 +49,9 @@ else
 fi
 export NVCC CUDA_HOME
 
-[ -d third_party/exllamav3 ] || git clone --depth 1 --branch v1.7.6 https://github.com/turboderp-org/exllamav3 third_party/exllamav3
-TORCH_CUDA_ARCH_LIST=$ARCH pip install --no-build-isolation ./third_party/exllamav3
+if [ -z "$NO_ENGINE" ]; then
+    [ -d third_party/exllamav3 ] || git clone --depth 1 --branch v1.7.6 https://github.com/turboderp-org/exllamav3 third_party/exllamav3
+    TORCH_CUDA_ARCH_LIST=$ARCH pip install --no-build-isolation ./third_party/exllamav3
+fi
 band_moe/csrc/build.sh "${ARCH//./}"
-python tests/selftest.py
+python tests/selftest.py ${NO_CARD:+--cpu}

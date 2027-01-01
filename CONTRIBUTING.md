@@ -40,3 +40,11 @@ Each of these has an [open task](https://github.com/Mrsparky-lab/band-moe/issues
 - **Please don't post** passwords, keys, public IP addresses or full system logs.
 
 This is a hobby project, so replies may take a few days. Anything you send in is shared under the repo's Apache 2.0 licence.
+
+## Automatic checks
+
+When code changes, GitHub installs it on fresh machines: Ubuntu 24.04 and 26.04, Ubuntu on ARM, and Windows. It compiles our kernels for RTX 30, 40 and 50, and runs the
+parts of the self-test that need no graphics card. **These machines have no graphics card, so a green badge does not mean that the model runs on yours.** On Linux the
+automatic check leaves ExLlamaV3 out, because compiling it takes too long; we start that one by hand.
+
+The checks on your first pull request wait for our approval, so they may take a while to start.

@@ -56,7 +56,7 @@ Invoke-Step "updating pip" $py @("-m", "pip", "install", "--upgrade", "pip")
 Invoke-Step "installing PyTorch (1.9 GB)" $py @("-m", "pip", "install", "torch==2.13.0", "--index-url", "https://download.pytorch.org/whl/cu132")
 Invoke-Step "installing the other packages" $py @("-m", "pip", "install", "-r", "requirements-windows.txt")
 Invoke-Step "installing ExLlamaV3 1.7.6 (150 MB)" $py @("-m", "pip", "install", $engine)
-Invoke-Step "loading ExLlamaV3" $py @("-c", "import exllamav3")
+Invoke-Step "loading ExLlamaV3 and our plug-in" $py @("-c", "import exllamav3, band_moe; band_moe.install()")
 if ($NoCard) {
     Invoke-Step "compiling our kernels for RTX 30, 40 and 50" $py @("-m", "band_moe.runtime", "8.6", "8.9", "12.0")
     Invoke-Step "self-test without the card" $py @("tests\selftest.py", "--cpu")

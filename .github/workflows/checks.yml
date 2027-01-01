@@ -1,0 +1,104 @@
+# Installs on fresh machines and runs everything that needs no graphics card. Green says nothing about running the model.
+# Only standard runners (free for public repositories), no secrets, read-only. Never use pull_request_target here:
+# pull requests run other people's code.
+name: installs and CPU checks
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/checks.yml", "band_moe/**", "builder/**", "examples/**", "tests/**", "install.*", "requirements*.txt", ".gitattributes", "!**.md"]
+  pull_request:     # the same list
+    paths: [".github/workflows/checks.yml", "band_moe/**", "builder/**", "examples/**", "tests/**", "install.*", "requirements*.txt", ".gitattributes", "!**.md"]
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Also compile ExLlamaV3 on Linux (slow)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:      # a newer change replaces a run that is still going; runs started by hand are left alone
+  group: checks-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+env:
+  PIP_NO_CACHE_DIR: "1"       # saves disk space. No cache between runs either: the packages of all systems would not fit in the free 10 GB
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  linux:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1       # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the packages from the README
+        run: sudo apt-get update -q && sudo apt-get install -qy git build-essential python3-dev python3-venv
+      - name: install.sh without a card and without ExLlamaV3
+        run: PYTHON=/usr/bin/python3 NO_CARD=1 NO_ENGINE=1 ./install.sh
+      - name: kernels for other cards, both ways of compiling
+        run: |
+          . .venv/bin/activate
+          for arch in 89 120 121; do band_moe/csrc/build.sh $arch; done
+          python -m band_moe.runtime 8.6 8.9 12.0 12.1
+      - name: the builder's encoder, and a syntax check of all Python files
+        run: |
+          . .venv/bin/activate
+          git clone -q --depth 1 --branch v1.7.6 https://github.com/turboderp-org/exllamav3 third_party/exllamav3
+          builder/encoder/build.sh third_party/exllamav3 86
+          python -m compileall -q band_moe builder examples tests
+      - name: disk space
+        if: always()
+        run: df -h . ; du -sh .venv
+
+  windows:
+    name: windows, Python ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.14"]
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1       # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0       # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: install.ps1 without a card, with ExLlamaV3
+        shell: cmd
+        run: powershell -ExecutionPolicy Bypass -File install.ps1 -Python python -NoCard
+      - name: report script
+        if: always()
+        shell: cmd
+        run: python tests\report.py
+
+  # A Mac job belongs here once the Mac version is in: macos-15 is free too, with 7 GB of memory, so build and kernel checks only.
+
+  full:
+    name: full install, ${{ matrix.os }}
+    if: github.event_name == 'workflow_dispatch' && inputs.full
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1       # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the packages from the README
+        run: sudo apt-get update -q && sudo apt-get install -qy git build-essential python3-dev python3-venv
+      - name: install.sh without a card
+        run: PYTHON=/usr/bin/python3 NO_CARD=1 MAX_JOBS=4 ./install.sh        # about 2.5 GB of memory a job
+      - name: ExLlamaV3 loads and our plug-in fits
+        run: .venv/bin/python -c "import exllamav3, band_moe; band_moe.install()"
+      - name: report script, disk space
+        if: always()
+        run: python3 tests/report.py; df -h . ; du -sh .venv

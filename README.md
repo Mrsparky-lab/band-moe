@@ -1,5 +1,7 @@
 # band-moe: Qwen4-35B-A3B with 1.5-bit or 2-bit experts
 
+[![installs and CPU checks](https://github.com/Mrsparky-lab/band-moe/actions/workflows/checks.yml/badge.svg?branch=main&event=push)](CONTRIBUTING.md#automatic-checks)
+
 A file format for the experts of a mixture-of-experts model, a fast CUDA reader that plugs into
 [ExLlamaV3](https://github.com/turboderp-org/exllamav3), and the tool that builds the files.
 
