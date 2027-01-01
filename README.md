@@ -49,6 +49,7 @@ hf download MrSparkyllm/Qwen4-35B-A3B-band --exclude "band-1.5bit/*" --local-dir
 
 python examples/chat.py model                       # chat in the terminal
 python examples/server.py model --port 8080         # OpenAI-style server on this machine only
+python examples/server.py model --parallel 8        # up to 8 requests side by side: for test runs, not for one person chatting
 ```
 
 In your own ExLlamaV3 code, two lines are enough: `import band_moe; band_moe.install()` before you create the model. The
