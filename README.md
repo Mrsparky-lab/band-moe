@@ -95,6 +95,8 @@ against the 4-bit model's 13.8: it never had that method.
 - **These are only 17 tasks.** The ranges come from resampling them and are not corrected for the many comparisons we made. The 4-bit model ran on a
   paid service, ours on our own machines. Claude wrote both the hidden tests and much of this project, and both sets of tests may miss the same mistakes.
 - **HumanEval is too easy** to separate these builds. We list it because everyone knows it.
+- **The coding problems used greedy settings** (always the likeliest word), the app tasks temperature 1.0. Greedy settings can send a model round in circles:
+  of the answers on the 500 problems with thinking that never finished, 15 were loops with our 1.5 bits, 1 with our 2 bits and 2 with EXL3. We're testing what normal settings change.
 - **The app tasks** are 17 small programs of our own. They are private, so nobody can rerun them. Single runs of the same model differ by up to 6 tasks.
   All app runs had thinking on low and guess-ahead on.
 - **The coding problems and the drift were measured in llama.cpp with 8-bit weights outside the experts.** The download has turboderp's smaller
