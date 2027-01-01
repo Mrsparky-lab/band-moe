@@ -9,12 +9,12 @@ Help is welcome, even if it's just your numbers.
 - **Very new Linux versions clash with CUDA 13.0** (glibc 2.42 or later). The installer adapts two lines in its own copy of an NVIDIA header. If you use your own CUDA instead, with `NVCC=...`, you may have to do the same.
 - **Tied to ExLlamaV3 1.7.6.** We replace one of its internal classes, so other versions may break it.
 - **One model.** The sizes of Qwen4-35B-A3B are fixed in the kernels.
-- **One GPU**, and all experts must fit on it.
+- **One GPU.** Experts that don't fit on it wait in system memory. `--parallel` doesn't work together with that yet.
 - **The 1.5-bit build is weaker than more bits.** On 17 private app tasks, hidden tests included, the first try works for 5.0 on average, against 7.2 at 2 bits and 8.6 with a hosted 4-bit model.
 - **Our app scores with repairs are too high on the tests used for repairing,** because those miss some mistakes. With tests the model never saw, 11.8, 13.5 and 13.8 of 17 are left (1.5, 2 and 4 bits). Quote those. A Reddit reader, u/Standard_Curve6932, put us on to this.
-- **The 2-bit build has only run on a DGX Spark.** It should suit 16 GB cards, but we have none.
 - **Plain prose suffers most.** On Wikipedia text the 1.5-bit build drifts further from the 4-bit model than 2-bit EXL3 does (0.385 against 0.268, lower is better).
 - **We lose about 1.1 ms a token in how we plug into the engine** (Spark, estimated from saved speed runs). Our expert kernel alone is faster than EXL3's (34 against 41 microseconds a layer), yet the whole model is 6% slower.
+- **The 2-bit build has run on a DGX Spark and on one 12 GB card,** not on a 16 GB one. The 12 GB card was tried on one machine only, with a fast slot (PCIe 4.0 x16) and plenty of system memory. Reports from cards with 8 or 10 GB, slower slots or 16 GB of system memory are very welcome.
 - **With guess-ahead on, EXL3 is faster than our 1.5 bits on the RTX 3060:** 193 against 169 tokens a second on code, 115 against 106 on prose.
 - **With guess-ahead on, the same question can give a different answer each time,** even without random sampling. On an RTX 3060, two runs of 12 questions gave different wording in all 12. Without guess-ahead all 12 were identical.
 - **It sometimes reasons out loud** before its code although thinking is off: 21 of 500 answers. The 4-bit model did so in 46.

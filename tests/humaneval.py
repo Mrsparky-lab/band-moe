@@ -41,7 +41,7 @@ def through_server(url):
 def through_exllamav3(a):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from band_moe.load import load, prompt_ids
-    generator, tokenizer, stops = load(a.model, a.experts, 8192, not a.no_guess_ahead)
+    generator, tokenizer, stops = load(a.model, a.experts, 8192, not a.no_guess_ahead, experts_on_card=a.experts_on_card)
     from exllamav3 import Job
     from exllamav3.generator.sampler import ArgmaxSampler
 
@@ -111,6 +111,7 @@ w = sub.add_parser("write")
 w.add_argument("model")
 w.add_argument("answers")
 w.add_argument("--experts", help="1.5bit or 2bit; only needed when both were downloaded")
+w.add_argument("--experts-on-card", default="auto", help="GiB of card memory for the experts, auto or all; the rest waits in system memory")
 w.add_argument("--all", action="store_true")
 w.add_argument("--no-guess-ahead", action="store_true")
 w.set_defaults(run=write)

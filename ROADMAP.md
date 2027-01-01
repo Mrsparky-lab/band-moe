@@ -41,5 +41,7 @@ These are our own results on this model. They may turn out differently on anothe
 | a separate rate for each quarter of an expert matrix | the basis of this format, see [FORMAT.md](FORMAT.md) |
 | showing the model its compiler and test output | 1.5 bits went from 5.0 to 11.8 of 17 app tasks, hidden tests included |
 | starting again from scratch after two failed repairs | about 2 more tasks of 17 than four repairs in a row (three runs, visible tests only) |
+| keeping only the experts in use on the card | the 2-bit build now runs on a 12 GB card at about 79 tokens a second, with exactly the same results |
+| a word table of 4 bits instead of 8 | 10 GB less to download, 0.4 to 1.3% more drift |
 | guess-ahead with the model's own head | on an RTX 3060, 169 tokens a second on code, against 88 without it |
 | better thinking notes | given the 4-bit model's notes, an early 1.5-bit build solved 8.3 of 17 on the first try, against about 3.5 with its own (visible tests only). So thinking is its weakest spot |

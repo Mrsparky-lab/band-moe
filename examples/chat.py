@@ -9,6 +9,7 @@ from band_moe.load import load, prompt_ids      # noqa: E402
 ap = argparse.ArgumentParser()
 ap.add_argument("model")
 ap.add_argument("--experts", help="1.5bit or 2bit; only needed when both were downloaded")
+ap.add_argument("--experts-on-card", default="auto", help="GiB of card memory for the experts, auto or all; the rest waits in system memory")
 ap.add_argument("--thinking", default="low")
 ap.add_argument("--context", type=int, default=32768)
 ap.add_argument("--max-tokens", type=int, default=8192)
@@ -18,7 +19,8 @@ a = ap.parse_args()
 if os.name == "nt":
     sys.stdout.reconfigure(encoding="utf-8")        # else some answers stop the program when written to a file
 
-generator, tokenizer, stops = load(a.model, a.experts, a.context, not a.no_guess_ahead)
+generator, tokenizer, stops = load(a.model, a.experts, a.context, not a.no_guess_ahead,
+                                experts_on_card=a.experts_on_card)
 from exllamav3 import Job       # noqa: E402
 from exllamav3.generator.sampler import ArgmaxSampler, CustomSampler, SS_Sample, SS_Temperature, SS_TopK, SS_TopP     # noqa: E402
 
