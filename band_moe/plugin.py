@@ -1,7 +1,7 @@
 """ExLlamaV3 plug-in: replaces the routed experts of Qwen4-35B-A3B with experts in the band format.
 
     import band_moe
-    band_moe.install()                          # before the model is created
+    band_moe.install()                          # before the model is created; on a small card: install(experts_on_card=5.9)
     model = exllamav3.Model.from_config(...)    # as usual
 
 The experts are found by themselves in a subfolder band-1.5bit, band-2bit, ... of the model folder. With more than one
@@ -14,10 +14,11 @@ import re
 import torch
 
 from . import format as fmt
-from . import kernels
+from . import kernels, split
 
 MAX_FEW = 8         # up to this many tokens use the writing path, more use the prompt path
 _experts = None
+_split = {"wanted": "all", "context": 40960, "guess_ahead": True}
 _installed = False
 
 
@@ -36,9 +37,28 @@ def pack_directory(model_dir, experts=None):
     return os.path.join(model_dir, found[0]) if found else None
 
 
-def install(experts=None):
+def packed_bytes(directory):
+    """Bytes of packed weights per layer."""
+    from safetensors import safe_open
+    sizes = []
+    for n in fmt.layers_in(directory):
+        with safe_open(fmt.layer_file(directory, n), "pt") as f:
+            sizes.append(f.get_slice("trellis").get_shape()[0])
+    return sizes
+
+
+def store_of(model):
+    """The split.Store of a loaded model, or None if all its experts are on the card."""
+    return getattr(model.config, "band_store", None)
+
+
+def install(experts=None, experts_on_card=None, context=40960, guess_ahead=True):
+    """experts_on_card: "all" (default), GiB of card memory for the experts, or "auto" to use what is free. The rest then waits in
+    system memory. context and guess_ahead only help "auto" to leave enough room for them."""
     global _experts, _installed
     _experts = experts or _experts
+    if experts_on_card is not None:
+        _split.update(wanted=experts_on_card, context=context, guess_ahead=guess_ahead)
     if _installed:
         return
     _installed = True
@@ -75,12 +95,25 @@ def install(experts=None):
             return base_load(self, **kwargs)
         if torch.device(self.device) != torch.device("cuda:0"):
             raise RuntimeError("band_moe runs on one GPU only (cuda:0)")
-        self.band = kernels.Layer(load_file(self.band_file))
+        config, number = self.config, int(re.search(r"layers\.(\d+)\.mlp$", self.key).group(1))
+        if not hasattr(config, "band_store"):       # first layer: decide where the experts go
+            free = torch.cuda.mem_get_info()[0] + torch.cuda.memory_reserved()
+            sizes = split.plan(packed_bytes(os.path.dirname(self.band_file)), _split["wanted"], free, _split["context"], _split["guess_ahead"])
+            config.band_store = split.Store(*sizes) if sizes else None
+        store = config.band_store
+        if store is None:
+            self.band = kernels.Layer(load_file(self.band_file))
+        else:
+            self.band = split.Layer(load_file(self.band_file), store, number)
+            if len(store.space.layers) == len(fmt.layers_in(os.path.dirname(self.band_file))):
+                store.fill()
         self.band_out = torch.empty(MAX_FEW, 2048, device="cuda")
         self.bc, self.support_quant_paths, self.is_quantized = None, False, False
 
     def unload(self):
         self.band = self.band_out = None
+        if self.band_file is not None and hasattr(self.config, "band_store"):
+            del self.config.band_store
         return base_unload(self)
 
     def forward(self, x, params, out_dtype=None):

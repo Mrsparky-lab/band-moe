@@ -5,9 +5,9 @@ name: installs and CPU checks
 on:
   push:
     branches: [main]
-    paths: [".github/workflows/checks.yml", "band_moe/**", "builder/**", "examples/**", "tests/**", "install.*", "requirements*.txt", ".gitattributes", "!**.md"]
+    paths: [".github/workflows/checks.yml", "band_moe/**", "builder/**", "examples/**", "tests/**", "tools/**", "install.*", "requirements*.txt", ".gitattributes", "!**.md"]
   pull_request:     # the same list
-    paths: [".github/workflows/checks.yml", "band_moe/**", "builder/**", "examples/**", "tests/**", "install.*", "requirements*.txt", ".gitattributes", "!**.md"]
+    paths: [".github/workflows/checks.yml", "band_moe/**", "builder/**", "examples/**", "tests/**", "tools/**", "install.*", "requirements*.txt", ".gitattributes", "!**.md"]
   workflow_dispatch:
     inputs:
       full:
@@ -50,7 +50,7 @@ jobs:
           . .venv/bin/activate
           git clone -q --depth 1 --branch v1.7.6 https://github.com/turboderp-org/exllamav3 third_party/exllamav3
           builder/encoder/build.sh third_party/exllamav3 86
-          python -m compileall -q band_moe builder examples tests
+          python -m compileall -q band_moe builder examples tests tools
       - name: disk space
         if: always()
         run: df -h . ; du -sh .venv

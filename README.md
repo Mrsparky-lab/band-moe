@@ -19,7 +19,8 @@ This is version 0.1 of a hobby project. The work is done with the assistance of 
 | your card | take | GPU memory | download |
 |---|---|---|---|
 | 16 GB or more | **2 bits** | 11.3 GiB plus context | 32 GB |
-| 12 GB | **1.5 bits** | 9.4 GiB plus context | 30 GB |
+| 12 GB, and 16 GB of system memory or more | **2 bits**, [partly in system memory](#2-bits-on-a-12-gb-card) | fills the card | 32 GB |
+| 12 GB, and less system memory | **1.5 bits** | 9.4 GiB plus context | 30 GB |
 | 32 GB or more | neither: a 4-bit file, which did best on first tries | | |
 
 The 1.5-bit build is for small memory and makes more mistakes: see the results. At 2 bits,
@@ -29,9 +30,10 @@ The 1.5-bit build is for small memory and makes more mistakes: see the results. 
 
 - Linux and an NVIDIA card of the RTX 30 series or newer. Tested: RTX 3060 12 GB (x86) and DGX Spark (ARM). Nothing else yet.
   For Windows there are [instructions](WINDOWS.md), not yet tried with a graphics card.
-- GPU memory of the 1.5-bit build on the 3060: 9.6 GiB with 8k tokens of context, 10.2 with 32k, 10.9 with 64k. 96k does not fit in 12 GB.
+- GPU memory of the 1.5-bit build on the 3060: 9.6 GiB with 8k tokens of context, 10.2 with 32k, 10.9 with 64k. At 96k a part
+  of it has to wait in [system memory](#2-bits-on-a-12-gb-card).
   With guess-ahead and 40k of context it takes 11.0 GiB, so the card is nearly full then.
-  The 2-bit build takes 1.9 GiB more: 11.6 GiB with 8k on the Spark. We have not tried it on a 12 GB card; EXL3 files of that size did not fit on ours.
+  The 2-bit build takes 1.9 GiB more: 11.6 GiB with 8k on the Spark. On a 12 GB card a part of it waits in system memory, see below.
 - **30 to 32 GB of disk.** 20.8 GB of that is the model's word table (its n-gram embedding), which stays on the SSD and is read as needed.
   Use an SSD.
 - An NVIDIA driver of version 580 or newer, Python 3.12 to 3.14, git and a C++ compiler. On Ubuntu:
@@ -60,6 +62,42 @@ experts, and `tests/humaneval.py` repeats our small coding test.
 
 **Careful with the coding test:** its `grade` step runs code written by the model on your machine, with a 15-second limit but no sandbox. Use a
 container or a spare account. It runs nothing until you add `--run-generated-code`.
+
+## 2 bits on a 12 GB card
+
+The 2-bit build does not fit whole on a 12 GB card, but each word needs only a few of the experts. So the ones in use stay on the card and the rest waits in
+system memory. This happens by itself when the card is too small: nothing to set.
+
+**The answers are the same as with everything on the card,** because the same bits reach the same kernels. We checked this on an RTX 3060: all 40 layers
+gave bit for bit equal results, and so did 8,176 words of text with all experts, 5.9 GiB or 3 GiB of them on the card. HumanEval: 151 of 164 with guess-ahead, 150 without.
+
+| RTX 3060 12 GB, 2 bits | tokens a second |
+|---|---|
+| writing | 77 to 81 (1.5 bits: 88) |
+| writing with guess-ahead: code / prose / mixed | 147 / 97 / 112 (1.5 bits: 169 / 106 / 134) |
+| reading a long prompt | 1,700 to 1,900 |
+| longest context tried | 128k, with and without guess-ahead: 75 writing without it |
+
+- **System memory:** about 10 GB for this program, so 16 GB is the least we'd try. Ours has 121 GB.
+- **PCIe:** our card has a 4.0 x16 slot. We imitated slower ones by making every copy take longer: at a quarter of the speed it wrote 73 to 80 tokens a second
+  without guess-ahead and 95 to 132 with it, at an eighth 67 to 78 without.
+- **Changing the topic** costs little: 76 tokens a second or more in the first 100 words after a switch, without guess-ahead.
+- **To set it yourself:** `--experts-on-card 5` keeps 5 GiB of experts on the card, `--experts-on-card all` never splits. In your own code:
+  `band_moe.install("2bit", experts_on_card=5)`; there the default is `all`. If loading fails for lack of memory, give a smaller number or a shorter `--context`.
+- With less on the card it still works: with 3 GiB our process took 8.0 GiB in all and wrote 68 to 75 tokens a second. We have not tried a real 8 GB card.
+
+### A smaller word table
+
+The word table can be had at 4 bits: 10.6 GB instead of 20.8. Drift from the 4-bit model grew by 0.4% with the 1.5-bit build and by 1.3% with the 2-bit build (by 3.4% on
+code), at the same speed. That is the mean of three texts; we did not repeat the other tests with it. The file is not ours: [Mia-AiLab](https://huggingface.co/Mia-AiLab/Qwen4-35B-A3B-EXL3-v3-16GB)
+made it for their version of the same model, Apache 2.0.
+
+```
+hf download MrSparkyllm/Qwen4-35B-A3B-band --exclude "band-1.5bit/*" "ngram_embedding.safetensors" --local-dir model
+python tools/word_table_4bit.py model       # fetches one fixed version of their table and checks it
+```
+
+With our table already in the folder, the script replaces it. The download is then 22 GB for the 2-bit build. You can also make the table yourself: the script's first lines say how.
 
 ## Results
 
@@ -116,10 +154,10 @@ against the 4-bit model's 13.8: it never had that method.
 | DGX Spark | writing | 72 | 70 | **76** |
 | | reading a 512-token prompt | 1,618 | 1,554 | **1,777** |
 | | GPU memory | **9.4 GiB** | 11.3 GiB | 11.2 GiB |
-| RTX 3060 12 GB | writing | **88** | not tried | 85 |
-| | writing with guess-ahead: code / prose / mixed | 169 / 106 / 134 | not tried | **193 / 115 / 144** |
+| RTX 3060 12 GB | writing | **88** | 79 | 85 |
+| | writing with guess-ahead: code / prose / mixed | 169 / 106 / 134 | 147 / 97 / 112 | **193 / 115 / 144** |
 
-On the 3060, EXL3 does not fit completely: 64 of the 256 experts per layer ran on the processor (a Ryzen 7 9800X3D). Even so it is faster
+On the 3060, our 2-bit build keeps part of its experts [in system memory](#2-bits-on-a-12-gb-card). EXL3 does not fit completely either: 64 of the 256 experts per layer ran on the processor (a Ryzen 7 9800X3D). Even so it is faster
 with guess-ahead on. Writing speeds on the 3060 are for the same 24 prompts in both engines, 500 tokens each at most; yours will vary. The first run after a
 restart is slower (56 against 135 tokens a second for one answer), because the word table still has to come from the SSD.
 
@@ -134,6 +172,7 @@ more bits has been done before. We found no earlier example of a separate rate f
 
 - `band_moe/` the decoder, the GPU kernels and the ExLlamaV3 plug-in
 - `builder/` makes the files ([how](builder/README.md)); needs a much bigger GPU than running them
+- `tools/` a smaller word table
 - `examples/`, `tests/`
 
 ## Later
@@ -147,5 +186,6 @@ more bits has been done before. We found no earlier example of a separate rate f
 - [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) by the Qwen team, Apache 2.0.
 - [turboderp](https://huggingface.co/turboderp/Qwen4-35B-A3B-exl3): everything in the model except the routed experts is his EXL3 version, Apache 2.0. ExLlamaV3, the engine, is his
   too, MIT.
+- [Mia-AiLab](https://huggingface.co/Mia-AiLab/Qwen4-35B-A3B-EXL3-v3-16GB): the optional 4-bit word table, Apache 2.0. It is not part of our download.
 
 Our code is Apache 2.0. See [NOTICE](NOTICE) and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).

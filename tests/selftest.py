@@ -114,6 +114,78 @@ def check_kernels(layer, name, experts, tokens=(1, 8, 9, 200)):
         report(f"{name}: prompt path, {m} tokens", relative(gpu.prompt(x, sel, weight), want), 3e-3)
 
 
+def check_plan():
+    """Where the experts go, for a card with so many GiB free. Needs no card."""
+    from band_moe.split import plan
+    two, one = [200 << 20] * 40, [151 << 20] * 40
+    gib = 1 << 30
+    cases = [(plan(two, "all", 0, 40960, True) is None, "all"), (plan(two, "auto", 15 * gib, 40960, True) is None, "16 GB card"),
+             (plan(one, "auto", int(11.87 * gib), 8192, True) is None, "1.5 bits on 12 GB"),
+             (plan(two, "auto", int(11.87 * gib), 40960, True) is not None, "2 bits on 12 GB"),
+             (plan(two, "5", 0, 40960, True)[0] == 5 * gib, "a number"), (plan(two, "9", 0, 40960, True) is None, "a number above the total")]
+    for wanted, free in (("0.5", 0), ("auto", 4 * gib)):
+        try:
+            plan(two, wanted, free, 40960, True)
+            cases.append((False, "too little memory"))
+        except RuntimeError:
+            cases.append((True, "too little memory"))
+    report("split: choices that are wrong", float(sum(not ok for ok, _ in cases)), 0)
+
+
+def check_space():
+    """Thousands of random fetches: entries never overlap, and what a step needs is always there. Needs no card."""
+    from band_moe.split import Space
+    space = Space(1000, "cpu")
+
+    class Fake:
+        def __init__(self):
+            self.on_card = {}
+    space.layers = {n: Fake() for n in range(3)}
+    g = torch.Generator().manual_seed(5)
+    wrong = 0
+    for _ in range(3000):
+        n = int(torch.randint(0, 3, (1,), generator=g))
+        need = set(torch.randint(0, 40, (8,), generator=g).tolist())
+        keep = {(n, e) for e in need}
+        for e in need:
+            layer = space.layers[n]
+            if e not in layer.on_card:
+                layer.on_card[e] = space.place(20 + 2 * e, (n, e), keep)
+        wrong += any(e not in space.layers[n].on_card for e in need)
+        at = 0
+        for start, size, key, _ in space.entries:
+            wrong += start != at or (key is not None and space.layers[key[0]].on_card.get(key[1]) is None)
+            at += size
+        wrong += at != 1000 or sum(len(x.on_card) for x in space.layers.values()) != sum(x[2] is not None for x in space.entries)
+    report("split: mistakes in 3000 random steps", float(wrong), 0)
+
+
+def check_split(tensors, name, share=.4, rounds=6, tokens=(1, 8, 200)):
+    """A layer whose experts only partly fit on the card must give exactly the same numbers as one that fits."""
+    from band_moe import kernels, split
+    full = kernels.Layer(tensors)
+    sizes = (tensors["k2"].long().sum(1) * split.UNIT).tolist()
+    store = split.Store(max(int(sum(sizes) * share), 64 * max(sizes) if len(sizes) > 64 else 2 * max(sizes)) // 4096 * 4096, sum(sizes))
+    part = split.Layer(tensors, store, 0)
+    store.fill()
+    g = torch.Generator(device="cuda").manual_seed(11)
+    different = 0
+    for _ in range(rounds):
+        for m in tokens:
+            x = torch.randn(m, 2048, device="cuda", generator=g).half()
+            pool = torch.randint(0, len(sizes), (1 if len(sizes) < 64 else 24,), device="cuda", generator=g)
+            sel = pool[torch.randint(0, len(pool), (m, 8), device="cuda", generator=g)] if m <= 8 else \
+                torch.randint(0, len(sizes), (m, 8), device="cuda", generator=g)
+            weight = torch.softmax(torch.randn(m, 8, device="cuda", generator=g), -1).half()
+            if m <= 8:
+                a, b = (layer.generate(x, sel, weight, torch.empty(m, 2048, device="cuda")).clone() for layer in (full, part))
+                different += not torch.equal(a, b)
+            different += not torch.equal(full.prompt(x, sel, weight).clone(), part.prompt(x, sel, weight))
+    report(f"{name}: results that differ when split, {store.counts['fetched']} experts fetched", float(different), 0)
+    if not store.counts["fetched"]:
+        report(f"{name}: nothing was fetched, so the split was not tested", 1, 0)
+
+
 ap = argparse.ArgumentParser()
 ap.add_argument("--pack", help="band folder of a downloaded model")
 ap.add_argument("--cpu", action="store_true", help="skip the GPU checks")
@@ -123,6 +195,7 @@ if a.pack:
     report("layers missing", float(len(set(range(40)) - set(layers))), 0)
     for n in layers:
         check_kernels(load_file(fmt.layer_file(a.pack, n)), f"layer {n}", list(range(n % 16, 256, 16)), (8, 200))
+        check_split(load_file(fmt.layer_file(a.pack, n)), f"layer {n}", tokens=(1, 8, 200, 1024))
 else:
     made = synthetic()
     real = load_file(os.path.join(HERE, "sample.safetensors"))      # two real experts of layer 20
@@ -131,6 +204,8 @@ else:
     decoded = check_decoder(real, "sample")
     for k, d in zip(("gate", "up", "down"), decoded):
         report(f"sample: {k} against stored values", relative(d.reshape(2, -1)[:, ::4099], expected[k]), 1e-6)
+    check_plan()
+    check_space()
     if a.cpu:
         print("GPU checks skipped")
     elif not torch.cuda.is_available():
@@ -138,5 +213,6 @@ else:
     else:
         check_kernels(made, "synthetic", [0, 1, 2])
         check_kernels(real, "sample", [0, 1])
+        check_split(made, "synthetic")
 print("SELFTEST OK" if not failures else f"SELFTEST FAILED ({failures})")
 sys.exit(bool(failures))

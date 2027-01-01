@@ -14,6 +14,7 @@ Help is welcome, even if it's just your numbers.
 - **The 2-bit build has only run on a DGX Spark.** It should suit 16 GB cards, but we have none.
 - **Plain prose suffers most.** On Wikipedia text the 1.5-bit build drifts further from the 4-bit model than 2-bit EXL3 does (0.385 against 0.268, lower is better).
 - **We lose about 1.1 ms a token in how we plug into the engine** (Spark, estimated from saved speed runs). Our expert kernel alone is faster than EXL3's (34 against 41 microseconds a layer), yet the whole model is 6% slower.
+- **The 2-bit build on a 12 GB card** was tried on one machine only, with a fast slot (PCIe 4.0 x16) and plenty of system memory. Reports from cards with 8 or 10 GB, slower slots or 16 GB of system memory are very welcome.
 - **With guess-ahead on, EXL3 is faster than our 1.5 bits on the RTX 3060:** 193 against 169 tokens a second on code, 115 against 106 on prose.
 - **With guess-ahead on, the same question can give a different answer each time,** even without random sampling. On an RTX 3060, two runs of 12 questions gave different wording in all 12. Without guess-ahead all 12 were identical.
 - **It sometimes reasons out loud** before its code although thinking is off: 21 of 500 answers. The 4-bit model did so in 46.

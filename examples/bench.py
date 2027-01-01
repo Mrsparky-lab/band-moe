@@ -13,9 +13,10 @@ from band_moe.load import load      # noqa: E402
 ap = argparse.ArgumentParser()
 ap.add_argument("model")
 ap.add_argument("--experts", help="1.5bit or 2bit; only needed when both were downloaded")
+ap.add_argument("--experts-on-card", default="auto", help="GiB of card memory for the experts, auto or all; the rest waits in system memory")
 ap.add_argument("--context", type=int, default=8192)
 a = ap.parse_args()
-generator, tokenizer, _ = load(a.model, a.experts, a.context, guess_ahead=False)
+generator, tokenizer, _ = load(a.model, a.experts, a.context, guess_ahead=False, experts_on_card=a.experts_on_card)
 import torch        # noqa: E402
 from exllamav3 import Job       # noqa: E402
 from exllamav3.generator.sampler import ArgmaxSampler       # noqa: E402

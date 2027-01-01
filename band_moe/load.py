@@ -3,15 +3,18 @@ import json
 import os
 
 
-def load(model_dir, experts=None, context=40960, guess_ahead=True, confidence=0.6, chunk=1024):
+def load(model_dir, experts=None, context=40960, guess_ahead=True, confidence=0.6, chunk=1024, experts_on_card="auto"):
     """-> generator, tokenizer, stop token ids.
 
     experts: "1.5bit" or "2bit"; only needed when both are in the model folder.
 
     guess_ahead uses the model's own MTP head: up to 7 tokens ahead, stopping when it is less than
-    `confidence` sure. Output stays the model's own; it costs about 1 GB and speeds up code most."""
+    `confidence` sure. Output stays the model's own; it costs about 1 GB and speeds up code most.
+
+    experts_on_card: "auto" puts as many experts on the card as fit and keeps the rest in system memory; a number sets the GiB,
+    "all" never splits. Answers do not depend on it, only speed does."""
     import band_moe
-    band_moe.install(experts)
+    band_moe.install(experts, experts_on_card, context, guess_ahead)
     from exllamav3 import Cache, Config, Generator, Model, Tokenizer
     config = Config.from_directory(model_dir)
     model = Model.from_config(config)
