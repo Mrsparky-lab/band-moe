@@ -10,6 +10,7 @@ and neurons that are used more get more.
 
 This is version 0.1 of a hobby project. The work is done with the assistance of Claude, which runs a lot of the experiments.
 **[Help is welcome](CONTRIBUTING.md)**, and that page also lists the known issues.
+[What's next, and what we already tried](ROADMAP.md) is worth a look before you start on something.
 
 ## Which one to take
 

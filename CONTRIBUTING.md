@@ -21,6 +21,8 @@ Help is welcome, even if it's just your numbers.
 
 ## Where we'd like help
 
+Each of these has an [open task](https://github.com/Mrsparky-lab/band-moe/issues) you can pick up. [ROADMAP.md](ROADMAP.md) lists what we already tried.
+
 - **Other cards.** Run `python tests/selftest.py`, then tell us your tokens a second.
 - **Speed inside the engine:** the 1.1 ms above.
 - **Apple chips, next on our list.** We have a llama.cpp version that runs on one MacBook and isn't cleaned up yet. If you could test it on your Mac, open an issue with the model and memory.
