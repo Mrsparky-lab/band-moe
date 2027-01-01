@@ -17,7 +17,7 @@ This is version 0.1 of a hobby project. The work is done with the assistance of 
 |---|---|---|---|
 | 16 GB or more | **2 bits** | 11.3 GiB plus context | 32 GB |
 | 12 GB | **1.5 bits** | 9.4 GiB plus context | 30 GB |
-| 32 GB or more | neither: a 4-bit file is better on first tries | | |
+| 32 GB or more | neither: a 4-bit file, which did best on first tries | | |
 
 The 1.5-bit build is for small memory and makes more mistakes: see the results. At 2 bits,
 [turboderp's EXL3 files](https://huggingface.co/turboderp/Qwen4-35B-A3B-exl3) are a good alternative, and they need no extra reader.
@@ -69,29 +69,29 @@ Measured by us, 30 December 2026 to 1 January 2027. "EXL3" is turboderp's `2.17b
 | MBPP, 500 problems, thinking off | 359 | 376 | 366 | 371 (hosted) | 1 |
 | MBPP, 500 problems, thinking low | 427 | 439 | 433 | not run | 1 |
 | 17 private app tasks, first try | 5.6 | 7.8 | 4.8 | 9.0 (hosted) | 9, 9, 9, 5 |
-| the same after two repair rounds and a fresh start | 13.3 | 15.2 | 13.2 | 15.8 (hosted) | 6, 6, 6, 5 |
-| **the same, and also passing tests the model never saw** (provisional, fewer rounds) | **12.0** | **13.7** | **10.3** | **13.8** (hosted) | 3, 3, 3, 5 |
+| **also passing hidden tests** | **5.0** | **7.2** | **4.0** | **8.6** (hosted) | 9, 9, 9, 5 |
+| the 17 tasks after two repair rounds and a fresh start | 13.3 | 15.2 | 13.2 | 15.8 (hosted) | 6, 6, 6, 5 |
+| **also passing hidden tests** | **11.8** | **13.5** | **10.0** | **13.8** (hosted) | 6, 6, 6, 5 |
 | drift from the 4-bit model on code / on Wikipedia (KL, lower is better) | 0.149 / 0.385 | 0.101 / 0.250 | 0.157 / 0.268 | 0 | 1 |
 
-With a cheaper repair method, the 2-bit build solved 16, 16 and 15 of the 17 app tasks on the visible tests (15.7 on average) with about 30% less text. That
-is three runs, so promising rather than proven.
+With a cheaper repair method and about 30% less text, the 2-bit build solved 15.7 of the 17 tasks, or 14.3 with the hidden tests (three rounds). Don't set that
+against the 4-bit model's 13.8: it never had that method.
 
 **How to read this**
 
-- **The repaired scores are too high, for every build.** While repairing, the model sees the results of the same tests that score it, and those tests miss
-  some mistakes. So Claude wrote a second set from the task descriptions alone, which the model never sees: about one in six
-  solved tasks fails them. The row with hidden tests is the
-  honest one. It is provisional: it rests on three rounds for all but the 4-bit model, which were lucky ones for the 1.5-bit build and EXL3, and a fuller
-  count is under way.
-  Thanks to u/Standard_Curve6932 on Reddit, whose question led to this.
-- **The 1.5-bit build is for small memory.** With repairs it is about 2.5 tasks behind the 4-bit model on the visible tests (95% range 0.9 to 4.2).
-  With the hidden tests it is 1.8 behind, a gap that could still be luck (-0.3 to 4.0).
-- **If 2 bits fit, use 2 bits.** On first tries the 2-bit build solved 2.2 more of the 17 tasks than the 1.5-bit one (0.7 to 3.8). With repairs and hidden tests it
-  looks level with the 4-bit model, but that is not proven: the range is about 2.5 tasks either way. With thinking on, two 2-bit builds of ours solved 4 in
-  100 more problems than three 1.5-bit builds (2.3 to 6.2).
-- **Against EXL3.** The 2-bit build, at nearly the same size, solved 3.0 more of the app tasks on the first try (1.6 to 4.4) and 2.0 more with
-  repairs (0.2 to 3.8). With hidden tests it is 3.3 ahead, just short of certain (0.0 to 6.7). On the coding problems no difference is larger than chance can explain. The same goes for everything the 1.5-bit
-  build solved against EXL3. On Wikipedia text that build is clearly further from the 4-bit model than EXL3, and what you gain is 2 GB of memory.
+- **The rows with hidden tests are the honest ones.** While repairing, the model sees the results of the same tests that score it, and those tests miss
+  some mistakes. So Claude wrote a second set from the task descriptions alone, which the model never sees. Of 705 solved answers, 84% pass those too.
+  Scores with repairs drop by 1.5 to 3.2 tasks, the 4-bit model's as well. Thanks to u/Standard_Curve6932 on Reddit, whose question led to this.
+- **If 2 bits fit, use 2 bits.** With hidden tests, the 2-bit build is about level with the 4-bit model once repairs are allowed: 0.3 behind (95% range: 1.8
+  behind to 1.3 ahead). On the first try it is 1.4 behind (3.5 behind to 0.8 ahead), which is not settled.
+- **The 1.5-bit build is for small memory.** It is clearly behind the 4-bit model: by 3.6 tasks on the first try (1.6 to 5.5) and by 2.0 with repairs (0.2 to 3.9).
+  The 2-bit build is 2.2 ahead of it on the first try (0.6 to 4.0); with repairs 1.7, which could still be luck (-0.5 to 4.2). With thinking on, two
+  2-bit builds of ours solved 4 in 100 more coding problems than three 1.5-bit builds (2.3 to 6.2).
+- **Against EXL3.** At nearly the same size, the 2-bit build is clearly ahead on the app tasks: by 3.2 on the first try (1.7 to 4.8) and by 3.5 with repairs (1.2
+  to 5.7), hidden tests included. The 1.5-bit build is 1.0 and 1.8 ahead, which could be luck (-0.2 to 2.1 and -1.0 to 4.7). On the coding problems no
+  difference between our builds and EXL3 is larger than chance can explain. On Wikipedia text the 1.5-bit build is clearly further from the 4-bit model than EXL3.
+- **These are only 17 tasks.** The ranges come from resampling them and are not corrected for the many comparisons we made. The 4-bit model ran on a
+  paid service, ours on our own machines. Claude wrote both the hidden tests and much of this project, and both sets of tests may miss the same mistakes.
 - **HumanEval is too easy** to separate these builds. We list it because everyone knows it.
 - **The app tasks** are 17 small programs of our own. They are private, so nobody can rerun them. Single runs of the same model differ by up to 6 tasks.
   All app runs had thinking on low and guess-ahead on.
@@ -134,7 +134,7 @@ more bits has been done before. We found no earlier example of a separate rate f
 
 1. **A reader for Apple chips.** It works here inside llama.cpp on one MacBook, but is not ready to share.
 2. **Moving bits:** experts in current use are swapped for 2-bit copies from system memory while it writes. It helps on first tries; once repairs are
-   allowed it gave us nothing extra (13.7 of 17 tasks on the visible tests, the same as plain 1.5 bits), so it is not urgent.
+   allowed it gave us nothing extra (11.7 of 17 tasks with hidden tests, against 11.0 for plain 1.5 bits with the same method: not a clear difference), so it is not urgent.
 
 ## Credits and licence
 

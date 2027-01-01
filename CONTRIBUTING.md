@@ -9,8 +9,8 @@ Help is welcome, even if it's just your numbers.
 - **Tied to ExLlamaV3 1.7.6.** We replace one of its internal classes, so other versions may break it.
 - **One model.** The sizes of Qwen4-35B-A3B are fixed in the kernels.
 - **One GPU**, and all experts must fit on it.
-- **The 1.5-bit build is weaker than more bits.** On 17 private app tasks the first try works for 5.6 on average, against 7.8 at 2 bits and 9.0 with a hosted 4-bit model.
-- **Our app scores with repairs are too high,** because the tests used for repairing miss some mistakes. With tests the model never saw, 12.0, 13.7 and 13.8 of 17 are left (1.5, 2 and 4 bits; provisional). A Reddit reader, u/Standard_Curve6932, put us on to this.
+- **The 1.5-bit build is weaker than more bits.** On 17 private app tasks, hidden tests included, the first try works for 5.0 on average, against 7.2 at 2 bits and 8.6 with a hosted 4-bit model.
+- **Our app scores with repairs are too high on the tests used for repairing,** because those miss some mistakes. With tests the model never saw, 11.8, 13.5 and 13.8 of 17 are left (1.5, 2 and 4 bits). Quote those. A Reddit reader, u/Standard_Curve6932, put us on to this.
 - **The 2-bit build has only run on a DGX Spark.** It should suit 16 GB cards, but we have none.
 - **Plain prose suffers most.** On Wikipedia text the 1.5-bit build drifts further from the 4-bit model than 2-bit EXL3 does (0.385 against 0.268, lower is better).
 - **We lose about 1.1 ms a token in how we plug into the engine** (Spark, estimated from saved speed runs). Our expert kernel alone is faster than EXL3's (34 against 41 microseconds a layer), yet the whole model is 6% slower.
