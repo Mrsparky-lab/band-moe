@@ -1,6 +1,6 @@
-# Windows: prepared, not tested
+# Windows: not tested yet
 
-**Nobody has run this on Windows yet, and we have no Windows PC.** Everything below comes from documentation and from checks on Linux.
+**Nobody has run this on Windows yet, and we have no Windows PC.** Everything below comes from documentation and from tests on Linux.
 If you try it, good or bad, please tell us in [the open task](https://github.com/Mrsparky-lab/band-moe/issues/3).
 
 There are two ways. Both need an **RTX 30, 40 or 50 card with at least 12 GB** and an [NVIDIA driver](https://www.nvidia.com/drivers) of version
@@ -11,9 +11,9 @@ There are two ways. Both need an **RTX 30, 40 or 50 card with at least 12 GB** a
 | install | Python and one script, no compiler | WSL, then the Linux script, which compiles for a while |
 | administrator rights, restart | no | yes, once |
 | free disk space | 45 GB | 55 GB |
-| what we know | the parts exist for Windows; our kernels are started in a new way | the same code as on Linux, where it works |
+| what we know | the same versions and our new way of starting the kernels work on an RTX 3060 under Linux | the same code as on Linux, where it works |
 
-**12 GB cards:** take the 1.5-bit build and start with `--context 8192`, as below. Windows itself uses some of the card's memory. When the card is full,
+**12 GB cards:** take the 1.5-bit build and start with `--context 8192`, as below. On Linux that takes 10.4 GiB. Windows itself uses some of the card's memory too. When the card is full,
 Windows may quietly use the much slower system memory instead of stopping, so a very slow answer usually means it did not fit.
 
 ## A. Windows itself
@@ -101,7 +101,8 @@ Please look at it before you post it. If an error message appeared, add its last
   for reading the 21 GB word table from the SSD, so that part needs nothing from us. It keeps 256 MB of the table in memory there, so speed may depend
   more on your SSD than on Linux. `EXL3_NGRAM_CACHE_MB=2048` makes that larger.
 - **Our kernels** are compiled by NVIDIA's run-time compiler, which is part of PyTorch for Windows, each time the program starts. That takes about a second. `band_moe/runtime.py`
-  does this. On Linux it compiles for RTX 30, 40 and 50.
-- **Different versions:** the Windows install uses PyTorch 2.13.0 with CUDA 13.2, because that package of ExLlamaV3 exists. All our results come from 2.14.1 with CUDA 13.0.
+  does this. On an RTX 3060 under Linux it gave bit for bit the same results as the normal build, at the same speed.
+- **Different versions:** the Windows install uses PyTorch 2.13.0 with CUDA 13.2, because that package of ExLlamaV3 exists. All our results come from 2.14.1 with CUDA 13.0. On the RTX 3060 under Linux, both wrote 88 tokens a second and solved the
+  same 36 of 40 coding problems. The wording of answers differs, because small rounding differences decide close calls.
 - **WSL2** runs Linux programs for NVIDIA cards [without changes](https://docs.nvidia.com/cuda/wsl-user-guide/index.html). It limits how much memory can be
   locked for the card. As far as we can see in the code, only small buffers are locked, so that should not matter.

@@ -15,6 +15,7 @@ Help is welcome, even if it's just your numbers.
 - **Plain prose suffers most.** On Wikipedia text the 1.5-bit build drifts further from the 4-bit model than 2-bit EXL3 does (0.385 against 0.268, lower is better).
 - **We lose about 1.1 ms a token in how we plug into the engine** (Spark, estimated from saved speed runs). Our expert kernel alone is faster than EXL3's (34 against 41 microseconds a layer), yet the whole model is 6% slower.
 - **With guess-ahead on, EXL3 is faster than our 1.5 bits on the RTX 3060:** 193 against 169 tokens a second on code, 115 against 106 on prose.
+- **With guess-ahead on, the same question can give a different answer each time,** even without random sampling. On an RTX 3060, two runs of 12 questions gave different wording in all 12. Without guess-ahead all 12 were identical.
 - **It sometimes reasons out loud** before its code although thinking is off: 21 of 500 answers. The 4-bit model did so in 46.
 - **Images are untested.** The vision part is in the download, unchanged.
 - **The builder needs a big GPU** and has only run on a DGX Spark. Our tuning text is not included.
