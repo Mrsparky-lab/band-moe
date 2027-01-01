@@ -6,7 +6,7 @@ Want to take something on? Look at the [open tasks](https://github.com/Mrsparky-
 ## Being worked on
 
 - **A Mac version.** It runs on one MacBook inside a modified llama.cpp. We're preparing the install and measuring which Macs it fits.
-- **Windows.** WSL2 first, because the Linux install may already work there. We haven't tried it yet. Native Windows comes after that.
+- **Windows.** An installer and steps are [prepared](WINDOWS.md), for Windows itself and for WSL2. Nobody has run them yet, and we have no Windows PC. We need testers.
 - **Public app tasks.** Our 17 app tasks are private, so nobody can check those scores. We're writing a new set that anyone can run.
 
 ## Later

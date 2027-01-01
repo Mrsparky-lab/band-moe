@@ -74,7 +74,7 @@ def grade(a):
     for r in rows:
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "answer.py")
-            with open(path, "w") as f:
+            with open(path, "w", encoding="utf-8") as f:
                 f.write(program(problems[r["task_id"]], r["answer"]))
             try:
                 ok = subprocess.run([sys.executable, "-I", path], capture_output=True, timeout=15, cwd=d).returncode == 0

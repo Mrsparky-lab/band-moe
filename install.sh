@@ -4,6 +4,14 @@
 # is changed. Compiling ExLlamaV3 takes most of the time; MAX_JOBS=4 ./install.sh uses fewer processors.
 set -eo pipefail
 cd "$(dirname "$0")"
+if [ -d /usr/lib/wsl/lib ]; then    # Linux inside Windows (WSL2), see WINDOWS.md; not tested yet
+    PATH=$PATH:/usr/lib/wsl/lib     # where Windows puts nvidia-smi
+    case $PWD in /mnt/*) echo "this folder is on a Windows drive, which is slow from Linux: clone it into your Linux home folder instead"; exit 1;; esac
+    # WSL gets half of the memory: about 3 GB for each compiler
+    jobs=$(awk '/MemTotal/ {n = int($2 / 3000000); print n < 1 ? 1 : n}' /proc/meminfo)
+    [ "$jobs" -lt "$(nproc)" ] || jobs=$(nproc)
+    export MAX_JOBS=${MAX_JOBS:-$jobs}
+fi
 for tool in git g++ nvidia-smi "${PYTHON:-python3}"; do
     command -v "$tool" > /dev/null || { echo "$tool is missing, please install it first"; exit 1; }
 done

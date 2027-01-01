@@ -9,9 +9,15 @@
 // Prompt path (many tokens):  kRh rotate -> kPA gate/up -> kPH activation -> kPB down -> kPG weighted sum
 // kD unpacks whole experts and is only used by the tests.
 #include <cuda_fp16.h>
+#ifdef __CUDACC_RTC__ // compiled on the spot by runtime.py (Windows): kernels only, no C++ compiler and no host headers
+using uint8_t = unsigned char;
+using uint32_t = unsigned int;
+using int64_t = long long;
+#else
 #include <cuda_runtime.h>
 #include <stdint.h>
 #include <stdio.h>
+#endif
 #define MUL 0x83DCD12Du
 #define KS 8  // k-splits of a gate/up unit
 #define NS 16 // n-splits of a down unit
@@ -560,6 +566,7 @@ __global__ __launch_bounds__(256) void kPG(BandPrompt c) {
     c.out[(size_t)m * H + r] =
         a + (c.add ? c.add[(size_t)m * H + r] * (c.zg ? 1.f / (1.f + expf(-c.zg[m])) : 1.f) : 0.f);
 }
+#ifndef __CUDACC_RTC__ // runtime.py starts the kernels itself; keep the two in step
 #define CK(x)                                                                                                          \
     {                                                                                                                  \
         cudaError_t r_ = (x);                                                                                          \
@@ -605,3 +612,4 @@ extern "C" int band_prompt(const BandLayer* L, const BandPrompt* c, cudaStream_t
     CK(cudaGetLastError());
     return 0;
 }
+#endif

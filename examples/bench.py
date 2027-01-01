@@ -31,6 +31,7 @@ for i in range(4):
                 read.append(512 / r["time_prefill"])
                 write.append(r["new_tokens"] / r["time_generate"])
 mem = subprocess.run(["nvidia-smi", "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"], capture_output=True, text=True).stdout
-mine = [int(x.split(",")[1]) for x in mem.splitlines() if x.split(",")[0].strip() == str(os.getpid())]
+mine = [x.split(",")[1].strip() for x in mem.splitlines() if x.split(",")[0].strip() == str(os.getpid())]
+mine = f"{int(mine[0]) / 1024:.2f} GiB" if mine and mine[0].isdigit() else "unknown"      # Windows and WSL do not tell
 print(f"writing {sum(write) / 3:.1f} tokens/s, reading {sum(read) / 3:.0f} tokens/s, context {a.context}, "
-      f"GPU memory {torch.cuda.max_memory_allocated() / 2**30:.2f} GiB in PyTorch, {mine[0] / 1024 if mine else 0:.2f} GiB for the process")
+      f"GPU memory {torch.cuda.max_memory_allocated() / 2**30:.2f} GiB in PyTorch, {mine} for the process")

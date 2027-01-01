@@ -15,6 +15,8 @@ ap.add_argument("--max-tokens", type=int, default=8192)
 ap.add_argument("--no-guess-ahead", action="store_true")
 ap.add_argument("--once", help="ask one question, answer greedily and stop")
 a = ap.parse_args()
+if os.name == "nt":
+    sys.stdout.reconfigure(encoding="utf-8")        # else some answers stop the program when written to a file
 
 generator, tokenizer, stops = load(a.model, a.experts, a.context, not a.no_guess_ahead)
 from exllamav3 import Job       # noqa: E402

@@ -9,6 +9,10 @@ from . import format as fmt
 P, I = ctypes.c_void_p, ctypes.c_int
 _LIB_PATH = os.environ.get("BAND_MOE_LIB", os.path.join(os.path.dirname(os.path.abspath(__file__)), "libband.so"))
 
+# Windows needs no C++ compiler: NVIDIA's run-time compiler, part of PyTorch, builds the kernels at the first use.
+# BAND_MOE_RUNTIME=1 does the same on Linux, to test that path.
+RUNTIME_COMPILER = os.name == "nt" or os.environ.get("BAND_MOE_RUNTIME") == "1"
+
 
 class _Layer(ctypes.Structure):
     _fields_ = [("tr", P), ("off", P), ("k2", P), ("cs", P * 3), ("rs", P * 3), ("rng", P), ("go", ctypes.c_float * 11)]
@@ -29,6 +33,10 @@ _lib = None
 def lib():
     global _lib
     if _lib is None:
+        if RUNTIME_COMPILER:
+            from .runtime import Library
+            _lib = Library()
+            return _lib
         if not os.path.exists(_LIB_PATH):
             raise RuntimeError(f"{_LIB_PATH} is missing: run band_moe/csrc/build.sh first")
         _lib = ctypes.CDLL(_LIB_PATH)

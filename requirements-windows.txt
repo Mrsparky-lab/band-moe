@@ -1,0 +1,10 @@
+# for install.ps1, which installs torch 2.13.0 (CUDA 13.2) and ExLlamaV3 1.7.6 first. Newer torch has no ready-made Windows package of ExLlamaV3 1.7.6.
+safetensors==0.8.0
+numpy==2.6.0
+tokenizers==0.23.3
+transformers==5.27.1
+triton-windows==3.7.1.post27
+jinja2
+huggingface_hub
+# only for its header files; the compiler itself comes with torch
+nvidia-cuda-runtime==13.2.75
