@@ -29,7 +29,7 @@ You need Apple's command line tools (`xcode-select --install`). Everything else 
 ```
 git clone https://github.com/Mrsparky-lab/band-moe && cd band-moe
 ./mac/install.sh                      # under a minute on our Mac: builds llama.cpp with our kernels, then runs the self-test
-mac/.venv/bin/hf download MrSparkyllm/Qwen4-35B-A3B-band-GGUF --include "2bit/*" "helper/*" --local-dir model-mac      # or "1.5bit/*"
+mac/.venv/bin/hf download MrSparkyllm/Qwen4-35B-A3B-band-GGUF --include "2bit/*" --include "helper/*" --local-dir model-mac      # or "1.5bit/*"
 ./mac/server.sh model-mac             # leave this running
 ```
 
