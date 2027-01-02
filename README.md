@@ -2,27 +2,29 @@
 
 [![installs and CPU checks](https://github.com/Mrsparky-lab/band-moe/actions/workflows/checks.yml/badge.svg?branch=main&event=push)](CONTRIBUTING.md#automatic-checks)
 
-A file format for the experts of a mixture-of-experts model, a fast CUDA reader that plugs into
-[ExLlamaV3](https://github.com/turboderp-org/exllamav3), and the tool that builds the files.
+A file format for the experts of a mixture-of-experts model, fast readers for NVIDIA cards (in
+[ExLlamaV3](https://github.com/turboderp-org/exllamav3)) and for Macs (in llama.cpp), and the tool that builds the files.
 
 Instead of squeezing every expert equally, it gives each quarter of each expert matrix its own rate, from 0 to 5 bits. Experts
 and neurons that are used more get more.
 
-**Models:** [huggingface.co/MrSparkyllm/Qwen4-35B-A3B-band](https://huggingface.co/MrSparkyllm/Qwen4-35B-A3B-band)
+**Models:** [for NVIDIA cards](https://huggingface.co/MrSparkyllm/Qwen4-35B-A3B-band) and [for Macs](https://huggingface.co/MrSparkyllm/Qwen4-35B-A3B-band-GGUF)
 
-This is version 0.1 of a hobby project. The work is done with the assistance of Claude, which runs a lot of the experiments.
+This is version 0.2 of a hobby project ([what's new](CHANGELOG.md)). The work is done with the assistance of Claude, which runs a lot of the experiments.
 **[Help is welcome](CONTRIBUTING.md)**, and that page also lists the known issues.
 [What's next, and what we already tried](ROADMAP.md) is worth a look before you start on something.
 
 ## Which one to take
 
-| your card | take | GPU memory | download |
+| your card or Mac | take | memory it uses | download |
 |---|---|---|---|
-| 16 GB or more | **2 bits** | 11.3 GiB plus context | 22 GB |
-| 12 GB, and 16 GB of system memory or more | **2 bits**, [partly in system memory](#2-bits-on-a-12-gb-card) | fills the card | 22 GB |
-| 12 GB, and less system memory | **1.5 bits** | 9.4 GiB plus context | 20 GB |
-| 32 GB or more | neither: a 4-bit file, which did best on first tries | | |
+| NVIDIA, 32 GB or more | neither: a 4-bit file, which did best on first tries | | |
+| NVIDIA, 16 GB or more | **2 bits** | 11.3 GiB plus context | 22 GB |
+| NVIDIA, 12 GB, and 16 GB of system memory or more | **2 bits**, [partly in system memory](#2-bits-on-a-12-gb-card) | fills the card | 22 GB |
+| NVIDIA, 12 GB, and less system memory | **1.5 bits** | 9.4 GiB plus context | 20 GB |
+| Mac with Apple silicon, 24 GB or more | **2 bits**, [Mac version](mac/README.md) | 13.6 GB with 32k of context | 24 GB |
 
+We have tried it on an RTX 3060 12 GB, a DGX Spark and a MacBook M5 Max with 48 GB. The other rows are worked out from those.
 The 1.5-bit build is for small memory and makes more mistakes: see the results. At 2 bits,
 [turboderp's EXL3 files](https://huggingface.co/turboderp/Qwen4-35B-A3B-exl3) are a good alternative, and they need no extra reader.
 
