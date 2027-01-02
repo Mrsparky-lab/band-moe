@@ -4,6 +4,10 @@ Help is welcome, even if it's just your numbers.
 
 ## Known issues
 
+- **Fixed on 2 January 2027: a mistake in the NVIDIA kernel for writing.** Where a quarter of an expert has 0 bits, it cleared 128 places too many. Now and then that
+  wiped a small part of one layer's result, and it could write past the end of its own memory. In a test made to provoke it, 1 result in 54,000 was wrong on an RTX 3060
+  and 1 in 700 on a DGX Spark. **If you installed before that date, run `git pull` and then `band_moe/csrc/build.sh`** with the environment active. Our scores for version 0.1
+  were made with the mistake in; we don't know yet how much it cost them.
 - **NVIDIA on Linux only** ([Windows](WINDOWS.md) installs, but nobody has run the model there yet), RTX 30 series or newer. We have run it on two kinds of machine: a DGX Spark, and one ordinary x86 PC with an RTX 3060 12 GB (Ubuntu 26.04, Python 3.14). On that PC the 1.5-bit build passed the self-test and gave the same score on 40 coding problems as on the Spark (36).
 - **Very new Linux versions clash with CUDA 13.0** (glibc 2.42 or later). The installer adapts two lines in its own copy of an NVIDIA header. If you use your own CUDA instead, with `NVCC=...`, you may have to do the same.
 - **Tied to ExLlamaV3 1.7.6.** We replace one of its internal classes, so other versions may break it.
