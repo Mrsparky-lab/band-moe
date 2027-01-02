@@ -1,7 +1,9 @@
 """Local OpenAI-style server: python examples/server.py MODEL_DIR [--port 8080]
 
 POST /v1/chat/completions (streaming or not), GET /v1/models, GET /health. Text only.
---parallel N answers up to N requests side by side. They share --context, and a request that does not fit waits.
+--parallel N answers up to N requests side by side. They share --context: each one reserves its prompt and its whole answer
+limit in there, and what does not fit waits its turn. So long answers run fewer at a time. When graphics memory is short, the
+server lowers N by itself. A request without a limit may write --context / N tokens.
 Thinking: "reasoning_effort": "none" | "low" | "high", or "chat_template_kwargs". The notes come back as
 reasoning_content. Sampling defaults: temperature 1.0, top_p 0.95, top_k 20, min_p 0.05. Set APIKEY to require a key.
 No tool calls: for more than local use, take a real server."""
@@ -27,7 +29,7 @@ ap.add_argument("--experts-on-card", default="auto", help="GiB of card memory fo
 ap.add_argument("--host", default="127.0.0.1")
 ap.add_argument("--port", type=int, default=8080)
 ap.add_argument("--context", type=int, default=40960)
-ap.add_argument("--max-tokens", type=int, default=24000, help="limit when a request sets none")
+ap.add_argument("--max-tokens", type=int, default=24000, help="limit when a request sets none (with --parallel at most context / N)")
 ap.add_argument("--no-guess-ahead", action="store_true")
 ap.add_argument("--parallel", type=int, default=1, help="requests answered side by side")
 ap.add_argument("--name", default="qwen4-35b-a3b-band")
@@ -41,11 +43,58 @@ from exllamav3.generator.sampler import (ArgmaxSampler, CustomSampler, SS_MinP, 
                                          SS_TopP)
 
 KEY = os.environ.get("APIKEY", "")
-SLOTS = threading.Semaphore(a.parallel)
 TEXT = threading.Lock()
-SLICE = 1024 if a.parallel > 1 else None     # reserve cache bit by bit, not a whole answer limit per request
 INBOX = queue.Queue()
 END = "</think>"
+STALLED = 180       # seconds without a step before the server gives up
+PER_ANSWER, SPARE = 40 << 20, 400 << 20       # graphics memory for one more answer, and for reading prompts; measured on 12 GB
+
+
+def how_many():
+    """Answers that fit side by side in the graphics memory that is left after loading."""
+    if a.parallel == 1:
+        return 1
+    free = torch.cuda.mem_get_info()[0] + torch.cuda.memory_reserved() - torch.cuda.memory_allocated()
+    fit = max(1, int((free - SPARE) // PER_ANSWER))
+    print(f"graphics memory left: {free / 2**30:.2f} GiB, room for {fit} answers at once", flush=True)
+    if fit < a.parallel:
+        print(f"--parallel {a.parallel} lowered to {fit}. A shorter --context or --no-guess-ahead leaves room for more.", flush=True)
+    return min(fit, a.parallel)
+
+
+class Places:
+    """Lets requests start in the order they came, as long as a place and enough of the shared context are free."""
+
+    def __init__(self, places):
+        self.places, self.free, self.line, self.changed = places, a.context, [], threading.Condition()
+
+    @contextlib.contextmanager
+    def take(self, tokens):
+        tokens, me = min((tokens // 256 + 2) * 256, a.context), object()       # the cache is handed out in pages of 256
+        with self.changed:
+            self.line.append(me)
+            self.changed.wait_for(lambda: self.line[0] is me and self.places > 0 and self.free >= tokens)
+            self.line.pop(0)
+            self.places, self.free = self.places - 1, self.free - tokens
+            self.changed.notify_all()
+        try:
+            yield
+        finally:
+            with self.changed:
+                self.places, self.free = self.places + 1, self.free + tokens
+                self.changed.notify_all()
+
+
+def watchdog():
+    """A card that runs out of memory can leave the engine hanging. Then it is better to stop than to keep everyone waiting."""
+    while True:
+        time.sleep(5)
+        if BUSY["since"] and time.time() - BUSY["since"] > STALLED:
+            print(f"FAILED, server stops: no progress for {STALLED} seconds, usually out of graphics memory", file=sys.stderr, flush=True)
+            os._exit(1)
+
+
+BUSY = {"since": None}      # when the step that is running now began
 
 
 def engine():
@@ -62,7 +111,10 @@ def engine():
                     generator.enqueue(job)
                 elif live.pop(job, None):
                     generator.cancel(job)
-            for r in generator.iterate():
+            BUSY["since"] = time.time()
+            results = generator.iterate()
+            BUSY["since"] = None
+            for r in results:
                 pieces = live.get(r["job"])
                 if pieces and (r.get("eos") or r.get("stage") == "streaming"):
                     pieces.put(r)
@@ -135,12 +187,11 @@ def generate(body, emit):
     room = a.context - prompt_tokens - 16
     if room < 1:
         raise ValueError(f"conversation too long: {prompt_tokens} tokens, limit {a.context}")
-    limit = min(int(body.get("max_tokens") or body.get("max_completion_tokens") or a.max_tokens), room)
+    limit = min(int(body.get("max_tokens") or body.get("max_completion_tokens") or min(a.max_tokens, a.context // a.parallel)), room)
     thinking = text.rstrip().endswith("<think>")
     pending, tokens, note_tokens, last = "", 0, 0, None
-    job = Job(input_ids=ids, max_new_tokens=limit, sampler=sampler(body), stop_conditions=STOPS, decode_special_tokens=True,
-              max_rq_tokens=SLICE)
-    with contextlib.closing(pieces_of(job)) as results:
+    job = Job(input_ids=ids, max_new_tokens=limit, sampler=sampler(body), stop_conditions=STOPS, decode_special_tokens=True)
+    with PLACES.take(prompt_tokens + limit + 16), contextlib.closing(pieces_of(job)) as results:
         for r in results:
             piece = r.get("text", "") or ""
             n = int(r["token_ids"].numel()) if r.get("token_ids") is not None else 0
@@ -232,31 +283,32 @@ class Handler(BaseHTTPRequestHandler):
             choices = [] if more else [{"index": 0, "delta": delta, "finish_reason": finish}]
             send(json.dumps({**head, "object": "chat.completion.chunk", "choices": choices, **more}).encode())
 
-        with SLOTS:
-            try:
-                if body.get("stream"):
-                    finish, usage = generate(body, lambda field, text: text and chunk({field: text}))
-                    chunk({}, finish)
-                    chunk({}, usage=usage)
-                    send(b"[DONE]")
-                else:
-                    parts = {"content": "", "reasoning_content": ""}
-                    finish, usage = generate(body, lambda field, text: parts.__setitem__(field, parts[field] + text))
-                    message = {"role": "assistant", **parts}
-                    self.reply(200, {**head, "object": "chat.completion", "usage": usage,
-                                     "choices": [{"index": 0, "message": message, "finish_reason": finish}]})
-            except (BrokenPipeError, ConnectionResetError):
-                pass
-            except (KeyError, TypeError, ValueError) as e:
-                if not started:
-                    self.fail(400, str(e))
-            except RuntimeError as e:
-                print("FAILED:", e, file=sys.stderr, flush=True)
-                if not started:
-                    self.fail(500, str(e))
+        try:
+            if body.get("stream"):
+                finish, usage = generate(body, lambda field, text: text and chunk({field: text}))
+                chunk({}, finish)
+                chunk({}, usage=usage)
+                send(b"[DONE]")
+            else:
+                parts = {"content": "", "reasoning_content": ""}
+                finish, usage = generate(body, lambda field, text: parts.__setitem__(field, parts[field] + text))
+                message = {"role": "assistant", **parts}
+                self.reply(200, {**head, "object": "chat.completion", "usage": usage,
+                                 "choices": [{"index": 0, "message": message, "finish_reason": finish}]})
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except (KeyError, TypeError, ValueError) as e:
+            if not started:
+                self.fail(400, str(e))
+        except RuntimeError as e:
+            print("FAILED:", e, file=sys.stderr, flush=True)
+            if not started:
+                self.fail(500, str(e))
 
 
 tokenizer.hf_render_chat_template([{"role": "user", "content": "hi"}], add_generation_prompt=True)   # loads transformers once
+PLACES = Places(how_many())
 threading.Thread(target=engine, daemon=True).start()
+threading.Thread(target=watchdog, daemon=True).start()
 print(f"serving {a.name} on http://{a.host}:{a.port}/v1", flush=True)
 ThreadingHTTPServer((a.host, a.port), Handler).serve_forever()

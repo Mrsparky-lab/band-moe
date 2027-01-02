@@ -236,7 +236,8 @@ __global__ __launch_bounds__(256) void kB(BandLayer L, BandCall c) {
     int k = L.k2[e * 12 + 8 + band];
     float* out = c.pb + ((size_t)slot * 4 + band) * H + ns * (H / NS);
     if (!k) {
-        out[t] = 0.f;
+        if (t < H / NS) // this block owns H / NS outputs; more would wipe the results of the next one
+            out[t] = 0.f;
         return;
     }
     if (t < 128) {

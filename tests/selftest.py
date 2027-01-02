@@ -160,6 +160,33 @@ def check_space():
     report("split: mistakes in 3000 random steps", float(wrong), 0)
 
 
+def check_dropped_bands(tensors, name, repeats=300):
+    """Matrix quarters with 0 bits: they may only clear their own places. In version 0.1 they also cleared the 128 places after
+    them, which now and then wiped results of the next quarter and wrote past the end of the scratch memory."""
+    from band_moe import kernels
+    n = tensors["k2"].shape[0]
+    extra = {k: torch.cat([v, v[:1]]) for k, v in tensors.items() if v.shape[:1] == (n,)}       # one more expert, all at 0 bits
+    extra["k2"][n] = 0
+    layer = kernels.Layer({**tensors, **extra})
+    zero = torch.nonzero((extra["k2"][:, 8:12] == 0).any(1)).squeeze(1).cuda()
+    g = torch.Generator(device="cuda").manual_seed(5)
+    m, size = 8, 8 * 8 * 4 * 2048
+    x = torch.randn(m, 2048, device="cuda", generator=g).half()
+    sel = zero[torch.randint(0, len(zero), (m, 8), device="cuda", generator=g)]
+    sel[-1, -1] = n
+    weight = torch.softmax(torch.randn(m, 8, device="cuda", generator=g), -1).half()
+    scratch = kernels._shared(8, 8)
+    before, scratch["pb"] = scratch["pb"], torch.full((size + 4096,), 7.0, device="cuda")
+    first, different = None, 0
+    for _ in range(repeats):
+        out = layer.generate(x, sel, weight, torch.empty(m, 2048, device="cuda"))
+        first = out.clone() if first is None else first
+        different += not torch.equal(out, first)
+    report(f"{name}: places written outside the scratch memory", float((scratch["pb"][size:] != 7).sum()), 0)
+    report(f"{name}: {repeats} times the same input, different results", float(different), 0)
+    scratch["pb"] = before
+
+
 def check_split(tensors, name, share=.4, rounds=6, tokens=(1, 8, 200)):
     """A layer whose experts only partly fit on the card must give exactly the same numbers as one that fits."""
     from band_moe import kernels, split
@@ -196,6 +223,7 @@ if a.pack:
     for n in layers:
         check_kernels(load_file(fmt.layer_file(a.pack, n)), f"layer {n}", list(range(n % 16, 256, 16)), (8, 200))
         check_split(load_file(fmt.layer_file(a.pack, n)), f"layer {n}", tokens=(1, 8, 200, 1024))
+        check_dropped_bands(load_file(fmt.layer_file(a.pack, n)), f"layer {n}")
 else:
     made = synthetic()
     real = load_file(os.path.join(HERE, "sample.safetensors"))      # two real experts of layer 20
@@ -214,5 +242,7 @@ else:
         check_kernels(made, "synthetic", [0, 1, 2])
         check_kernels(real, "sample", [0, 1])
         check_split(made, "synthetic")
+        check_dropped_bands(made, "synthetic")
+        check_dropped_bands(real, "sample")
 print("SELFTEST OK" if not failures else f"SELFTEST FAILED ({failures})")
 sys.exit(bool(failures))

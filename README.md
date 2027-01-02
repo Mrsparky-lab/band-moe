@@ -59,6 +59,10 @@ experts are found by themselves. If you downloaded both builds, choose: `band_mo
 
 Guess-ahead (speculative decoding with the model's own MTP head) is on in the examples. `--no-guess-ahead` turns it off.
 
+**Several requests at once.** With `--parallel`, the requests share `--context`. Each reserves room for its prompt and its longest possible answer, and waits if that
+isn't free. So set `max_tokens` in your requests: eight answers of up to 4,000 tokens fit in the normal 40,960, but only one of 24,000. When graphics memory is short,
+the server lowers the number by itself and says so.
+
 **A bigger word table, if you want it.** Since version 0.2 the download has a 4-bit word table, half the size of the 8-bit one before. To use the 8-bit table
 (20.8 GB), fetch it over the other after the download:
 
