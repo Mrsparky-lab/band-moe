@@ -111,7 +111,9 @@ Measured by us, 30 December 2026 to 1 January 2027. "EXL3" is turboderp's `2.17b
 | size of the experts | 6.0 GB | 8.1 GB | 8.2 GB | 21.4 GB | |
 | HumanEval, 164 problems, thinking off | 152 | 154 | 150 | 151 | 1 |
 | MBPP, 500 problems, thinking off | 359 | 376 | 366 | 371 (hosted) | 1 |
-| MBPP, 500 problems, thinking low | 427 | 439 | 433 | not run | 1 |
+| MBPP, 500 problems, thinking low, normal settings | 430.5 | **439** | 425 | not run | 2 |
+| the same: answers that never finished, lower is better | 51.5 | **36.5** | 47.5 | not run | 2 |
+| MBPP, 500 problems, thinking low, greedy settings | 427 | 439 | 433 | not run | 1 |
 | 17 private app tasks, first try | 5.6 | 7.8 | 4.8 | 9.0 (hosted) | 9, 9, 9, 5 |
 | **also passing hidden tests** | **5.0** | **7.2** | **4.0** | **8.6** (hosted) | 9, 9, 9, 5 |
 | the 17 tasks after two repair rounds and a fresh start | 13.3 | 15.2 | 13.2 | 15.8 (hosted) | 6, 6, 6, 5 |
@@ -129,16 +131,17 @@ against the 4-bit model's 13.8: it never had that method.
 - **If 2 bits fit, use 2 bits.** With hidden tests, the 2-bit build is about level with the 4-bit model once repairs are allowed: 0.3 behind (95% range: 1.8
   behind to 1.3 ahead). On the first try it is 1.4 behind (3.5 behind to 0.8 ahead), which is not settled.
 - **The 1.5-bit build is for small memory.** It is clearly behind the 4-bit model: by 3.6 tasks on the first try (1.6 to 5.5) and by 2.0 with repairs (0.2 to 3.9).
-  The 2-bit build is 2.2 ahead of it on the first try (0.6 to 4.0); with repairs 1.7, which could still be luck (-0.5 to 4.2). With thinking on, two
-  2-bit builds of ours solved 4 in 100 more coding problems than three 1.5-bit builds (2.3 to 6.2).
+  The 2-bit build is 2.2 ahead of it on the first try (0.6 to 4.0); with repairs 1.7, which could still be luck (-0.5 to 4.2). On the 500
+  problems it left 15 fewer answers unfinished (7 to 24) and solved 8.5 more, which could be luck (-1.5 to 18.5).
 - **Against EXL3.** At nearly the same size, the 2-bit build is clearly ahead on the app tasks: by 3.2 on the first try (1.7 to 4.8) and by 3.5 with repairs (1.2
-  to 5.7), hidden tests included. The 1.5-bit build is 1.0 and 1.8 ahead, which could be luck (-0.2 to 2.1 and -1.0 to 4.7). On the coding problems no
-  difference between our builds and EXL3 is larger than chance can explain. On Wikipedia text the 1.5-bit build is clearly further from the 4-bit model than EXL3.
+  to 5.7), hidden tests included. The 1.5-bit build is 1.0 and 1.8 ahead, which could be luck (-0.2 to 2.1 and -1.0 to 4.7). On the 500 public
+  problems with thinking at normal settings, the 2-bit build solved 14 more than EXL3 (3.5 to 25). On the other coding tests no difference between our builds and
+  EXL3 is larger than chance can explain. On Wikipedia text the 1.5-bit build is clearly further from the 4-bit model than EXL3.
 - **These are only 17 tasks.** The ranges come from resampling them and are not corrected for the many comparisons we made. The 4-bit model ran on a
   paid service, ours on our own machines. Claude wrote both the hidden tests and much of this project, and both sets of tests may miss the same mistakes.
 - **HumanEval is too easy** to separate these builds. We list it because everyone knows it.
-- **The coding problems used greedy settings** (always the likeliest word), the app tasks temperature 1.0. Greedy settings can send a model round in circles:
-  of the answers on the 500 problems with thinking that never finished, 15 were loops with our 1.5 bits, 1 with our 2 bits and 2 with EXL3. We're testing what normal settings change.
+- **Normal settings** are temperature 1.0, top-p 0.95 and top-k 20, as in the app tasks. All other coding scores are greedy: always the likeliest token. Greedy settings
+  can send a model round in circles. At normal settings, 2 of 1,000 answers were endless loops with our 1.5 bits and none with the other two.
 - **The app tasks** are 17 small programs of our own. They are private, so nobody can rerun them. Single runs of the same model differ by up to 6 tasks.
   All app runs had thinking on low and guess-ahead on.
 - **The coding problems and the drift were measured in llama.cpp with 8-bit weights outside the experts.** The download has turboderp's smaller
@@ -146,7 +149,10 @@ against the 4-bit model's 13.8: it never had that method.
   HumanEval repeated with the released files and this reader on the Spark: 1.5 bits 150 of 164 with guess-ahead and 147 without; 2 bits 150 with guess-ahead.
 - **All app-task scores were made with the 8-bit word table.** The 4-bit one that we ship now moves the model a little further from the 4-bit original. On text
   / code / thinking notes the drift changed by -0.2 / +1.9 / -0.5% at 1.5 bits and by +1.3 / +3.4 / -0.8% at 2 bits; on average +0.4 and +1.3%. Speed is the same.
-  HumanEval with the small table: @@SMALL@@.
+  HumanEval with the small table: on the RTX 3060 148 of 164 at 1.5 bits and 152 at 2 bits, on the Spark 146 and 150. With the 8-bit table it was 150 and 150 to 151, a difference
+  that single runs can't settle.
+- **Our NVIDIA kernel had a mistake until 2 January 2027** ([details](CONTRIBUTING.md#known-issues)). Our scores on the app tasks and at normal settings were made before that. We expect
+  that it cost us a little, but we haven't measured how much. EXL3, the 4-bit model and the llama.cpp scores are not affected.
 - MBPP's training part was used for tuning. Three of its 500 test problems also have a twin there.
 - **Two things flatter our builds a little.** We chose the 1.5-bit one from several variants partly by these scores (HumanEval and half of the MBPP problems with thinking). And
   the bit budget of each layer was set with the same code and Wikipedia texts the drift is measured on.
@@ -159,11 +165,14 @@ against the 4-bit model's 13.8: it never had that method.
 | DGX Spark | writing | 72 | 70 | **76** |
 | | reading a 512-token prompt | 1,618 | 1,554 | **1,777** |
 | | GPU memory | **9.4 GiB** | 11.3 GiB | 11.2 GiB |
+| | 16 requests at once, all together | **403** | not tried | not tried |
 | RTX 3060 12 GB | writing | **88** | 79 | 85 |
 | | writing with guess-ahead: code / prose / mixed | 169 / 106 / 134 | 147 / 97 / 112 | **193 / 115 / 144** |
+| | 8 requests at once, all together | **224** | does not work yet | not tried |
 
 On the 3060, our 2-bit build keeps part of its experts [in system memory](#2-bits-on-a-12-gb-card). EXL3 does not fit completely either: 64 of the 256 experts per layer ran on the processor (a Ryzen 7 9800X3D). Even so it is faster
-with guess-ahead on. Writing speeds on the 3060 are for the same 24 prompts in both engines, 500 tokens each at most; yours will vary. The first run after a
+with guess-ahead on. The speeds for several requests at once are with guess-ahead, for
+256 (Spark) and 64 (3060) short questions; one at a time it was 138 and about 144. Writing speeds on the 3060 are for the same 24 prompts in both engines, 500 tokens each at most; yours will vary. The first run after a
 restart is slower (56 against 135 tokens a second for one answer), because the word table still has to come from the SSD.
 
 ## How it works
