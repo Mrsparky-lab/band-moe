@@ -1,6 +1,6 @@
 # Changes
 
-## 0.2 (not released yet)
+## 0.2, 2 January 2027
 
 - **Runs on Macs with Apple silicon.** It has its own installer and files: see [mac/README.md](mac/README.md).
 - **The 2-bit build now runs on 12 GB cards.** Experts that don't fit wait in system memory, about 10 GB of it. This happens by itself and the
