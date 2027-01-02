@@ -33,7 +33,8 @@ mac/.venv/bin/hf download MrSparkyllm/Qwen4-35B-A3B-band-GGUF --include "2bit/*"
 ./mac/server.sh model-mac             # leave this running
 ```
 
-Then, in a second terminal, `python3 mac/chat.py`, or point any OpenAI-style program at `http://127.0.0.1:8080/v1`. Only this Mac can reach it.
+Then open `http://127.0.0.1:8080` in a browser for a chat page, or run `python3 mac/chat.py` in a second terminal. OpenAI-style programs use
+`http://127.0.0.1:8080/v1`. Only this Mac can reach it.
 
 `CONTEXT=65536 ./mac/server.sh model-mac` allows longer conversations, `GUESS=off` turns guess-ahead off. Anything after the folder goes to
 `llama-server`.

@@ -12,6 +12,7 @@
 #include <vector>
 
 int main(int argc, char** argv) {
+    ggml_log_set([](ggml_log_level level, const char* text, void*) { if (level == GGML_LOG_LEVEL_ERROR) fputs(text, stderr); }, nullptr);
     ggml_context* data = nullptr;
     gguf_init_params params = {false, &data};
     if (argc < 2 || !gguf_init_from_file(argv[1], params)) {

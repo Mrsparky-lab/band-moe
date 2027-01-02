@@ -152,7 +152,8 @@ against the 4-bit model's 13.8: it never had that method.
 - **All app-task scores were made with the 8-bit word table.** The 4-bit one that we ship now moves the model a little further from the 4-bit original. On text
   / code / thinking notes the drift changed by -0.2 / +1.9 / -0.5% at 1.5 bits and by +1.3 / +3.4 / -0.8% at 2 bits; on average +0.4 and +1.3%. Speed is the same.
   HumanEval with the small table: on the RTX 3060 148 of 164 at 1.5 bits and 152 at 2 bits, on the Spark 146 and 150. With the 8-bit table it was 150 and 150 to 151, a difference
-  that single runs can't settle.
+  that single runs can't settle. So we compared the two tables on the 500 MBPP problems at 1.5 bits, three times each, on a MacBook: on average 422.3 solved with the small table
+  and 421.7 with the 8-bit one. The difference is +0.7, with a 95% range of -8.7 to +10.0. By the rule we set beforehand that is no loss that matters, which for us meant 10 problems or more.
 - **Our NVIDIA kernel had a mistake until 2 January 2027** ([details](CONTRIBUTING.md#known-issues)). Our scores on the app tasks were made before that. We repeated
   the 500 MBPP problems at normal settings with the fixed kernel: 440.5 after 439 at 2 bits and 424 after 430.5 at 1.5 bits, both within luck. EXL3, the 4-bit model and the llama.cpp scores are not affected.
 - MBPP's training part was used for tuning. Three of its 500 test problems also have a twin there.
